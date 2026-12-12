@@ -1,0 +1,22 @@
+#pragma once
+// ── 버전 규약 (Semantic Versioning, lowent 모듈 버전 규약 준용) ────────────────────
+//   MAJOR: 하위호환이 깨지는 변경(설정 파일 형식·자판 파일 형식·동작 계약의 비호환 변경)
+//   MINOR: 하위호환 신규 기능(새 입력 기능·UI·데이터 확충)
+//   PATCH: 하위호환 버그 수정만
+//   0.x 단계: 공개 안정화 이전 — MINOR가 기능 묶음, PATCH가 수정 묶음.
+//   갱신 절차: 아래 세 숫자만 수정 → 문자열과 두 .rc(DLL·관리자 exe)의 판은 자동 파생. CHANGELOG.md에 항목 추가.
+#define RUBRAKEY_VERSION_MAJOR 1
+#define RUBRAKEY_VERSION_MINOR 0
+#define RUBRAKEY_VERSION_PATCH 0
+
+// 문자열 파생 (수정 금지). L"" 와 일반 문자열의 인접 결합은 C11 §6.4.5(와이드로 승격) 표준.
+#define RBK_STR2(x) #x
+#define RBK_STR(x)  RBK_STR2(x)
+#define RUBRAKEY_VERSION \
+    L"" RBK_STR(RUBRAKEY_VERSION_MAJOR) "." RBK_STR(RUBRAKEY_VERSION_MINOR) "." RBK_STR(RUBRAKEY_VERSION_PATCH)
+// 리소스(.rc)용 좁은 문자열 "0.27.1" — rc 는 인접 문자열을 잇지 않으므로 한 토큰으로 만든다 (RFC-0008 W2-08).
+#define RBK_VER_DOTTED(a, b, c) RBK_STR(a.b.c)
+#define RUBRAKEY_VERSION_A RBK_VER_DOTTED(RUBRAKEY_VERSION_MAJOR, RUBRAKEY_VERSION_MINOR, RUBRAKEY_VERSION_PATCH)
+
+#define RUBRAKEY_AUTHOR      L"rubidus-api"
+#define RUBRAKEY_HOMEPAGE    L"https://github.com/rubidus-api/rubrakey"

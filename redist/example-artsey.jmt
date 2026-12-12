@@ -1,0 +1,97 @@
+rem 자모통 자판 정의 (.jmt) — 조합 자판 예제 (여덟 글쇠)
+rem   몇 글쇠를 함께 눌렀다 모두 떼면 그 조합의 동작을 한다. 실제 키·마우스 이벤트를 낸다.
+rem   조합표는 문법을 보이려는 예시다 — 남의 자판 조합표를 그대로 옮겨 적지 마시라.
+note DOC
+  적는 법
+    keys "arts" "eyio" .            이 자판이 쓰는 글쇠와 비트 차례 (조합보다 먼저)
+    chordterm 50 .                  더 큰 조합을 기다리는 시간(ms)
+    holdterm 200 .                  탭/홀드 판정(ms)
+    holdpolicy interrupt .          interrupt | timeout
+    chord "ar" be <동작> .          조합을 짧게 눌렀다 뗄 때
+    hold  "e"  be <동작> .          같은 조합을 누르고 있을 때
+    layer 이름 do … end             그 안의 조합은 이 레이어
+    macro 이름 do … end             유한한 동작열
+  동작
+    text "the"                      글월 입력
+    key enter                       특수키 (back space tab esc f1 … volup)
+    key f4 (mods ctrl alt)          수정키를 얹어서
+    mod shift · layer num           chord 자리면 원샷, hold 자리면 누르는 동안
+    oneshot (mod shift)             한 번만 먹는 수정키 (sticky 도 같은 뜻)
+    momentary (layer num)           누르고 있는 동안만 그 레이어
+    toggle (layer mouse)            레이어 토글 · switch (layer x) 는 계속 유지
+    pointer (move 12 0)             마우스 이동 · (click left) · (wheel 0 1)
+    macro 이름 · cancel             매크로 실행 · 하던 동작 멈추기
+DOC
+
+layout name "ex_chord" .
+layout abbrev "ENAR" .
+layout format 4 .
+engine none .
+
+keys "arts" "eyio" .                        rem 이 자판이 쓰는 글쇠와 비트 차례
+chordterm 50 .                              rem 더 큰 조합을 기다리는 시간
+holdterm 200 .                              rem 탭/홀드 판정
+holdpolicy interrupt .
+
+rem ── 홑글쇠 ────────────────────────────────────────────────────────────────
+chord "a" be text "a" .
+chord "r" be text "r" .
+chord "t" be text "t" .
+chord "s" be text "s" .
+chord "i" be text "i" .
+chord "o" be text "o" .
+
+rem ── 조합 ──────────────────────────────────────────────────────────────────
+chord "ar" be text "b" .
+chord "at" be text "c" .
+chord "as" be text "d" .
+chord "rt" be text "f" .
+chord "rs" be text "g" .
+chord "ts" be text "h" .
+chord "ae" be text "j" .
+chord "re" be text "k" .
+chord "ay" be text "n" .
+chord "ao" be text "th" .
+chord "ro" be text "ing" .
+
+rem ── 탭과 홀드 — 같은 글쇠에 두 줄 ─────────────────────────────────────────
+chord "e" be text " " .
+hold  "e" be momentary (layer num) .        rem 누르고 있는 동안만 숫자 레이어
+chord "y" be key back .
+hold  "y" be mod lctrl .                    rem 누른 채 다른 글쇠를 치면 Ctrl
+
+rem ── 끈적이 수정키 — 한 번만 먹는다 ────────────────────────────────────────
+chord "aeo" be oneshot (mod shift) .
+chord "rti" be oneshot (mod alt) .
+
+rem ── 레이어 ────────────────────────────────────────────────────────────────
+layer num do
+  chord "a" be text "1" .
+  chord "r" be text "2" .
+  chord "t" be text "3" .
+  chord "s" be text "4" .
+  chord "e" be text "5" .
+  chord "y" be text "6" .
+  chord "i" be text "7" .
+  chord "o" be text "8" .
+  chord "ar" be text "9" .
+  chord "at" be text "0" .
+end
+
+layer mouse do
+  chord "a" be pointer (move -12 0) .
+  chord "r" be pointer (move 0 12) .
+  chord "t" be pointer (move 0 -12) .
+  chord "s" be pointer (move 12 0) .
+  chord "ar" be pointer (click left) .
+  chord "at" be pointer (click right) .
+  chord "rt" be pointer (wheel 0 1) .
+end
+chord "as" be toggle (layer mouse) .
+
+rem ── 매크로 ────────────────────────────────────────────────────────────────
+macro sign do
+  text "chorded" .
+  key enter .
+end
+chord "arts" be macro sign .

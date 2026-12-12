@@ -1,0 +1,15 @@
+rem 자모통 자판 정의 (.jmt) — 정적 자판 예제 (드보락 일부)
+rem   글쇠 하나가 글자 하나를 낸다. 한글 오토마타를 쓰지 않는다.
+rem   `jamotong --export @en_dvorak -o dvorak.jmt` 로 내장 드보락 전체를 내보낼 수 있다.
+
+layout name "ex_dvorak" .
+layout abbrev "ENDX" .
+layout format 4 .
+engine none .
+
+rem 왼쪽 글쇠가 US 자판에서 내는 글자, 오른쪽이 이 자판이 낼 글자
+map char do
+  "q" "'" .  "w" "," .  "e" "." .  "r" "p" .  "t" "y" .
+  "a" "a" .  "s" "o" .  "d" "e" .  "f" "u" .  "g" "i" .
+  "z" ";" .  "x" "q" .  "c" "j" .  "v" "k" .  "b" "x" .
+end
