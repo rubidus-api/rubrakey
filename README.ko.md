@@ -1,6 +1,6 @@
 **한국어** | [English](README.md) — **RubraKey v1.0.0** — [Pages](https://rubidus-api.github.io/rubrakey/) — [MSI](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.0/rubrakey-1.0.0.msi) · [ZIP](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.0/rubrakey-1.0.0.zip) · [Cleanup tool](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.0/rubrakey-cleanup-1.0.0.exe) · [Manual(en)](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.0/rubrakey-manual-1.0.0-en.pdf) · [Manual(ko)](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.0/rubrakey-manual-1.0.0-ko.pdf)
 
-# RubraKey (루브라키)
+# <img src="docs/assets/icon.svg" alt="" width="32" height="32" align="absmiddle"> RubraKey (루브라키)
 
 **순수 C23 + WinAPI 로 만든 Windows 10·11 용 한글 입력기(IME)** — 프레임워크도 외부 라이브러리도 없는
 TSF(Text Services Framework) 텍스트 서비스입니다. Windows 에서 한글을 치면서 작고, 인터넷 없이 돌고,

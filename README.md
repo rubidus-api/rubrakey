@@ -1,6 +1,6 @@
 [한국어](README.ko.md) | **English** — **RubraKey v1.0.0** — [Pages](https://rubidus-api.github.io/rubrakey/) — [MSI](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.0/rubrakey-1.0.0.msi) · [ZIP](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.0/rubrakey-1.0.0.zip) · [Cleanup tool](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.0/rubrakey-cleanup-1.0.0.exe) · [Manual(en)](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.0/rubrakey-manual-1.0.0-en.pdf) · [Manual(ko)](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.0/rubrakey-manual-1.0.0-ko.pdf)
 
-# RubraKey
+# <img src="docs/assets/icon.svg" alt="" width="32" height="32" align="absmiddle"> RubraKey
 
 **A Korean (Hangul) input method for Windows 10 and 11 in pure C23 + WinAPI** — a TSF (Text
 Services Framework) text service with no frameworks and no external libraries, for anyone who types
