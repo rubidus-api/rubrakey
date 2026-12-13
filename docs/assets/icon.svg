@@ -1,16 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
   <rect width="256" height="256" fill="#9b1b30"/>
   <path d="M34.9037 51.0862 Q37.6 19.2 69.6 19.2 L186.4 19.2 Q218.4 19.2 221.096 51.0862 L234.104 204.914 Q236.8 236.8 204.8 236.8 L51.2 236.8 Q19.2 236.8 21.8963 204.914 Z" fill="#ffffff"/>
-  <path d="M47.3443 51.1303 Q48.9957 31.6 68.5957 31.6 L187.404 31.6 Q207.004 31.6 208.656 51.1303 L221.656 204.87 Q223.307 224.4 203.707 224.4 L52.2928 224.4 Q32.6928 224.4 34.3442 204.87 Z" fill="#721122"/>
-  <line x1="53.2425" y1="168.018" x2="38.0056" y2="219.517" stroke="#ffffff" stroke-width="7.488" stroke-linecap="round"/>
-  <line x1="202.757" y1="168.018" x2="217.994" y2="219.517" stroke="#ffffff" stroke-width="7.488" stroke-linecap="round"/>
-  <path d="M55.8299 64.73 Q57.6 42.4 80 42.4 L176 42.4 Q198.4 42.4 200.17 64.73 L207.03 151.27 Q208.8 173.6 186.4 173.6 L69.6 173.6 Q47.2 173.6 48.9701 151.27 Z" fill="#ffffff"/>
-  <path d="M66.26 64.7625 Q67.2082 52.8 79.2082 52.8 L176.792 52.8 Q188.792 52.8 189.74 64.7625 L196.595 151.238 Q197.543 163.2 185.543 163.2 L70.457 163.2 Q58.457 163.2 59.4053 151.238 Z" fill="#9b1b30"/>
-  <ellipse cx="128" cy="108" rx="53.6" ry="53.6" fill="#ffffff"/>
-  <ellipse cx="128" cy="108" rx="44" ry="44" fill="#9b1b30"/>
-  <ellipse cx="128" cy="108" rx="25.728" ry="48.8" fill="#ffffff"/>
-  <ellipse cx="128" cy="108" rx="16.128" ry="44" fill="#9b1b30"/>
-  <rect x="79.2" y="103.2" width="97.6" height="9.6" fill="#ffffff"/>
-  <path d="M85.2772 84.416 Q128 78.52 170.723 84.416" fill="none" stroke="#ffffff" stroke-width="8.448" stroke-linecap="butt"/>
-  <path d="M85.2772 131.584 Q128 137.48 170.723 131.584" fill="none" stroke="#ffffff" stroke-width="8.448" stroke-linecap="butt"/>
+  <path d="M47.3443 51.1303 Q48.9957 31.6 68.5957 31.6 L187.404 31.6 Q207.004 31.6 208.656 51.1303 L221.656 204.87 Q223.307 224.4 203.707 224.4 L52.2928 224.4 Q32.6928 224.4 34.3442 204.87 Z" fill="#9b1b30"/>
+  <line x1="65.1149" y1="53.5789" x2="53.4829" y2="36.4826" stroke="#ffffff" stroke-width="7.488" stroke-linecap="round"/>
+  <line x1="190.885" y1="53.5789" x2="202.517" y2="36.4826" stroke="#ffffff" stroke-width="7.488" stroke-linecap="round"/>
+  <line x1="201.115" y1="171.221" x2="217.994" y2="219.517" stroke="#ffffff" stroke-width="7.488" stroke-linecap="round"/>
+  <line x1="54.8851" y1="171.221" x2="38.0056" y2="219.517" stroke="#ffffff" stroke-width="7.488" stroke-linecap="round"/>
+  <path d="M58.0595 70.3158 Q60 48 82.4 48 L173.6 48 Q196 48 197.941 70.3158 L205.259 154.484 Q207.2 176.8 184.8 176.8 L71.2 176.8 Q48.8 176.8 50.7405 154.484 Z" fill="#ffffff"/>
+  <path d="M68.4953 70.3549 Q69.5349 58.4 81.5349 58.4 L174.465 58.4 Q186.465 58.4 187.505 70.3549 L194.817 154.445 Q195.856 166.4 183.856 166.4 L72.1436 166.4 Q60.1436 166.4 61.1831 154.445 Z" fill="#9b1b30"/>
+  <ellipse cx="128" cy="112.4" rx="51.6" ry="51.6" fill="#ffffff"/>
+  <ellipse cx="128" cy="112.4" rx="42" ry="42" fill="#9b1b30"/>
+  <ellipse cx="128" cy="112.4" rx="24.768" ry="46.8" fill="#ffffff"/>
+  <ellipse cx="128" cy="112.4" rx="15.168" ry="42" fill="#9b1b30"/>
+  <rect x="81.2" y="107.6" width="93.6" height="9.6" fill="#ffffff"/>
+  <path d="M87.0761 89.696 Q128 84.02 168.924 89.696" fill="none" stroke="#ffffff" stroke-width="8.448" stroke-linecap="butt"/>
+  <path d="M87.0761 135.104 Q128 140.78 168.924 135.104" fill="none" stroke="#ffffff" stroke-width="8.448" stroke-linecap="butt"/>
 </svg>
