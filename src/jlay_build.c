@@ -10,6 +10,7 @@
 #include "seq_layout.h"
 #include "version.h"
 #include <windows.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,15 +19,20 @@
 typedef struct { unsigned char *p; size_t n, cap; bool bad; } Buf;
 static void BufPut(Buf *b, const void *data, size_t n) {
     if (b->bad) return;
-    if (b->n + n > b->cap) {
-        size_t cap = b->cap ? b->cap * 2 : 4096;
-        while (cap < b->n + n) cap *= 2;
+    if (n > SIZE_MAX - b->n) { b->bad = true; return; }
+    size_t need = b->n + n;
+    if (need > b->cap) {
+        size_t cap = b->cap ? b->cap : 4096;
+        while (cap < need) {
+            if (cap > SIZE_MAX / 2) { cap = need; break; }
+            cap *= 2;
+        }
         unsigned char *q = (unsigned char *)realloc(b->p, cap);
         if (!q) { b->bad = true; return; }
         b->p = q; b->cap = cap;
     }
     memcpy(b->p + b->n, data, n);
-    b->n += n;
+    b->n = need;
 }
 static void Put32(Buf *b, unsigned v) { unsigned char t[4]; JLayWr32(t, v); BufPut(b, t, 4); }
 static void Put16(Buf *b, unsigned v) { unsigned char t[2]; JLayWr16(t, v); BufPut(b, t, 2); }

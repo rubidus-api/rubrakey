@@ -183,7 +183,8 @@ static int ParseAction(ChordLayout *cl, ChordEntry *e, const wchar_t *rhs) {
             if (n < 2) return PA_BAD;
             if (!_wcsicmp(t[1], L"move")) {   // W2-02: 좌표 둘 다, RFC-0016 P1: 정수 전체·범위·여분 없음
                 int dx, dy;
-                if (n != 4 || !StrictInt(t[2], -10000, 10000, &dx) || !StrictInt(t[3], -10000, 10000, &dy)) return PA_BAD;
+                if (n != 4 || !StrictInt(t[2], -10000, 10000, &dx) || !StrictInt(t[3], -10000, 10000, &dy) ||
+                    !ChordLayout_ValidActionParams(CA_MOUSE_MOVE, dx, dy)) return PA_BAD;
                 e->act = CA_MOUSE_MOVE; e->p1 = dx; e->p2 = dy; return PA_OK;
             }
             if (!_wcsicmp(t[1], L"click") || !_wcsicmp(t[1], L"down") || !_wcsicmp(t[1], L"up")) {
@@ -193,7 +194,7 @@ static int ParseAction(ChordLayout *cl, ChordEntry *e, const wchar_t *rhs) {
                 e->act = CA_MOUSE_BTN;
                 e->p1 = (!_wcsicmp(b, L"right"))?1 : (!_wcsicmp(b, L"middle"))?2 : 0;
                 e->p2 = (!_wcsicmp(t[1], L"down"))?1 : (!_wcsicmp(t[1], L"up"))?2 : 0;
-                return PA_OK;
+                return ChordLayout_ValidActionParams(e->act, e->p1, e->p2) ? PA_OK : PA_BAD;
             }
             if (!_wcsicmp(t[1], L"wheel")) {
                 if (n != 3) return PA_BAD;
@@ -201,7 +202,7 @@ static int ParseAction(ChordLayout *cl, ChordEntry *e, const wchar_t *rhs) {
                 if (!_wcsicmp(t[2], L"up")) e->p1 = WHEEL_DELTA;
                 else if (!_wcsicmp(t[2], L"down")) e->p1 = -WHEEL_DELTA;
                 else if (!StrictInt(t[2], -12000, 12000, &e->p1)) return PA_BAD;
-                return PA_OK;
+                return ChordLayout_ValidActionParams(e->act, e->p1, e->p2) ? PA_OK : PA_BAD;
             }
             return PA_BAD;   // mouse 뒤 미지의 하위 동작
         }
@@ -315,8 +316,10 @@ static int ParseActionV3(ChordLayout *cl, ChordEntry *e, const wchar_t *rhs, int
             if (!comma) return PA_BAD;
             *comma = L'\0';
             int dx, dy;
-            if (!StrictInt(arg, -10000, 10000, &dx) || !StrictInt(comma + 1, -10000, 10000, &dy)) return PA_BAD;
-            e->act = wheel ? CA_PTR_WHEEL : CA_PTR_MOVE; e->p1 = dx; e->p2 = dy;
+            ChordActionType act = wheel ? CA_PTR_WHEEL : CA_PTR_MOVE;
+            if (!StrictInt(arg, -10000, 10000, &dx) || !StrictInt(comma + 1, -10000, 10000, &dy) ||
+                !ChordLayout_ValidActionParams(act, dx, dy)) return PA_BAD;
+            e->act = act; e->p1 = dx; e->p2 = dy;
             if (e->prof < 0) e->prof = wheel ? CPROF_SCROLL : CPROF_NORMAL;
             return PA_OK;
         }
@@ -325,7 +328,7 @@ static int ParseActionV3(ChordLayout *cl, ChordEntry *e, const wchar_t *rhs, int
         for (int i = 0; kActs[i].name; i++) {
             if (!ParenArg(t[1], kActs[i].name, arg, 32)) continue;
             int btn = !_wcsicmp(arg, L"left") ? 0 : !_wcsicmp(arg, L"right") ? 1 : !_wcsicmp(arg, L"middle") ? 2 : -1;
-            if (btn < 0) return PA_BAD;
+            if (btn < 0 || !ChordLayout_ValidActionParams(CA_PTR_BTN, btn, kActs[i].action)) return PA_BAD;
             e->act = CA_PTR_BTN; e->p1 = btn; e->p2 = kActs[i].action;
             return PA_OK;
         }

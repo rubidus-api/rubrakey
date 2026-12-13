@@ -22,6 +22,9 @@ TransFlushAction Trans_FlushAction(int inline_active, int fsm_nonempty, int edit
 //   대상이 없는 보류(옛 방식)는 아무 문맥에서나. 지금 문맥이 없으면 넣을 수 없다.
 int Trans_PendingMatches(const void *pend_hwnd, const void *pend_ctx,
                          const void *focus_edit_hwnd, const void *cur_ctx);
+// 세대·대상 일치 검사 (RFC-0025 T1): 세대가 다르거나 대상이 비어 있으면 보류 확정을 금지한다.
+int Trans_PendingMatchesGen(const void *pend_hwnd, const void *pend_ctx, unsigned pend_gen,
+                            const void *focus_edit_hwnd, const void *cur_ctx, unsigned cur_gen);
 
 // ── RFC-0008 W1-01: 경계키 재전달 경로 ─────────────────────────────────────────────────
 // 확정을 부른 비자모 키(엔터·방향키 등)는 ~30ms 뒤 재전달된다. 그 사이 포커스가 옮겨 가면 '지금

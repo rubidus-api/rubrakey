@@ -1,10 +1,28 @@
 // chord_layout.c — 조합 자판 **런타임**: 눌린 글쇠로 조합을 판정하고 동작을 낸다.
 //   파일을 읽어 표를 만드는 일은 도구 쪽(chord_parse.c)이다 — 입력기는 구운 자판만 읽는다.
 #include "chord_layout.h"
+#include <limits.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include <wchar.h>
+
+bool ChordLayout_ValidActionParams(ChordActionType act, int p1, int p2) {
+    switch (act) {
+        case CA_MOUSE_MOVE:
+        case CA_PTR_MOVE:
+        case CA_PTR_WHEEL:
+            return p1 >= -10000 && p1 <= 10000 && p2 >= -10000 && p2 <= 10000;
+        case CA_MOUSE_BTN:
+            return p1 >= 0 && p1 <= 2 && p2 >= 0 && p2 <= 2;
+        case CA_MOUSE_WHEEL:
+            return p1 >= -12000 && p1 <= 12000 && p2 == 0;
+        case CA_PTR_BTN:
+            return p1 >= 0 && p1 <= 2 && p2 >= 0 && p2 <= 3;
+        default:
+            return true;
+    }
+}
 
 void ChordLayout_Free(ChordLayout *cl) { if (cl) HeapFree(GetProcessHeap(), 0, cl); }
 
@@ -162,10 +180,19 @@ static void PtrRecalc(ChordKbContext *c) {
 }
 // 한 번 이동·스크롤 (Chord = tap 일 때)
 static void PtrStep(const ChordEntry *e) {
+    if (!ChordLayout_ValidActionParams(e->act, e->p1, e->p2)) return;
     if (e->act == CA_PTR_MOVE) { if (e->p1 || e->p2) SendMouseMove(e->p1, e->p2); return; }
-    if (e->p2) { INPUT in; memset(&in, 0, sizeof in); in.type = INPUT_MOUSE; in.mi.dwExtraInfo = RBK_SYNTH_MARK;
-                 in.mi.dwFlags = MOUSEEVENTF_HWHEEL; in.mi.mouseData = (DWORD)(e->p2 * WHEEL_DELTA); SendInput(1, &in, sizeof(INPUT)); }
-    if (e->p1) SendMouseWheel(e->p1 * WHEEL_DELTA);
+    if (e->p2) {
+        long long hw = (long long)e->p2 * (long long)WHEEL_DELTA;
+        if (hw >= INT_MIN && hw <= INT_MAX) {
+            INPUT in; memset(&in, 0, sizeof in); in.type = INPUT_MOUSE; in.mi.dwExtraInfo = RBK_SYNTH_MARK;
+            in.mi.dwFlags = MOUSEEVENTF_HWHEEL; in.mi.mouseData = (DWORD)(int)hw; SendInput(1, &in, sizeof(INPUT));
+        }
+    }
+    if (e->p1) {
+        long long vw = (long long)e->p1 * (long long)WHEEL_DELTA;
+        if (vw >= INT_MIN && vw <= INT_MAX) SendMouseWheel((int)vw);
+    }
 }
 
 // ── 3판 매크로 실행 (§6.6): 막지 않고 틱으로 한 단계씩. 취소는 자기가 누른 수정키만 놓는다 ──
@@ -189,8 +216,10 @@ static void MacroRun(ChordKbContext *c, const ChordLayout *cl) {
                 ChordEntry e; memset(&e, 0, sizeof e);
                 e.act = (ChordActionType)st->vk; e.p1 = st->p1; e.p2 = st->p2; e.prof = st->prof;
                 if (e.act == CA_PTR_BTN) {
-                    if (e.p2 != 2) PtrSendBtn(e.p1, true);
-                    if (e.p2 != 1) PtrSendBtn(e.p1, false);
+                    if (ChordLayout_ValidActionParams(e.act, e.p1, e.p2)) {
+                        if (e.p2 != 2) PtrSendBtn(e.p1, true);
+                        if (e.p2 != 1) PtrSendBtn(e.p1, false);
+                    }
                 } else PtrStep(&e);
                 break; }
             case MS_WITH:    if (st->mod) { c->macroMods |= st->mod; SendMods(st->mod, true); } break;
@@ -216,9 +245,15 @@ static void ExecChord(ChordKbContext *c, const ChordLayout *cl, const ChordEntry
         case CA_KEY:
             if (!(c->keySink && c->keySink(c->keyCtx, e->vk, mods))) SendVKey(e->vk, mods, e->keyExt);
             c->oneshotMod = 0; c->oneshotLayer = -1; break;
-        case CA_MOUSE_MOVE:  SendMouseMove(e->p1, e->p2); c->oneshotMod = 0; c->oneshotLayer = -1; break;
-        case CA_MOUSE_BTN:   SendMouseBtn(e->p1, e->p2, c->oneshotMod); c->oneshotMod = 0; c->oneshotLayer = -1; break;
-        case CA_MOUSE_WHEEL: SendMouseWheel(e->p1); c->oneshotMod = 0; c->oneshotLayer = -1; break;
+        case CA_MOUSE_MOVE:
+            if (ChordLayout_ValidActionParams(e->act, e->p1, e->p2)) SendMouseMove(e->p1, e->p2);
+            c->oneshotMod = 0; c->oneshotLayer = -1; break;
+        case CA_MOUSE_BTN:
+            if (ChordLayout_ValidActionParams(e->act, e->p1, e->p2)) SendMouseBtn(e->p1, e->p2, c->oneshotMod);
+            c->oneshotMod = 0; c->oneshotLayer = -1; break;
+        case CA_MOUSE_WHEEL:
+            if (ChordLayout_ValidActionParams(e->act, e->p1, e->p2)) SendMouseWheel(e->p1);
+            c->oneshotMod = 0; c->oneshotLayer = -1; break;
         case CA_MOD_ONESHOT:   c->oneshotMod |= e->mod; break;   // 레이어 원샷은 유지
         case CA_LAYER_ONESHOT: c->oneshotLayer = (e->targetLayer >= 0) ? e->targetLayer : -1; break;
         case CA_LAYER_TOGGLE:  c->curLayer = (c->curLayer == e->targetLayer && e->targetLayer >= 0) ? 0 : (e->targetLayer >= 0 ? e->targetLayer : 0); c->oneshotLayer = -1; break;
@@ -226,12 +261,14 @@ static void ExecChord(ChordKbContext *c, const ChordLayout *cl, const ChordEntry
         case CA_PTR_MOVE: case CA_PTR_WHEEL:   // tap 으로 쓰면 한 번 (Hold 면 ConfirmSustainedHold 가 연속으로 건다)
             PtrStep(e); c->oneshotMod = 0; c->oneshotLayer = -1; break;
         case CA_PTR_BTN:
-            if (e->p2 == 3) {                  // drag-toggle
-                if (c->dragBtn == e->p1) PtrReleaseDrag(c);
-                else { PtrReleaseDrag(c); PtrSendBtn(e->p1, true); c->dragBtn = e->p1; }
-            } else {
-                if (e->p2 != 2) PtrSendBtn(e->p1, true);
-                if (e->p2 != 1) PtrSendBtn(e->p1, false);
+            if (ChordLayout_ValidActionParams(e->act, e->p1, e->p2)) {
+                if (e->p2 == 3) {                  // drag-toggle
+                    if (c->dragBtn == e->p1) PtrReleaseDrag(c);
+                    else { PtrReleaseDrag(c); PtrSendBtn(e->p1, true); c->dragBtn = e->p1; }
+                } else {
+                    if (e->p2 != 2) PtrSendBtn(e->p1, true);
+                    if (e->p2 != 1) PtrSendBtn(e->p1, false);
+                }
             }
             c->oneshotMod = 0; c->oneshotLayer = -1; break;
         case CA_CANCEL:

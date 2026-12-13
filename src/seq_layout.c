@@ -5,6 +5,7 @@
 #include "chord_layout.h"   // 앞단 조합 인식기 (RFC-0016 §6.3)
 #include "kana_tables.h"    // 일본어 방식의 F8~F10 (생성한 표)
 #include <windows.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -548,12 +549,14 @@ static void AddPredict(SeqCandidates *out, const SeqLayout *sl, const int *idx, 
 #define JA_UNK_ID     1851
 #define JA_UNK_COST   10000
 typedef struct { int cost, rid, lid, start, prev, idx; } JaNode;
-static JaNode g_jaNodes[(SEQ_MAX_READING + 1) * JA_BEAM];   // 입력 스레드 하나가 쓴다
-static int g_jaCount[SEQ_MAX_READING + 1];
-static void JaPut(int j, int cost, int lid, int rid, int start, int prev, int idx) {
-    JaNode *b = &g_jaNodes[j * JA_BEAM];
-    int k = g_jaCount[j];
-    if (k < JA_BEAM) { g_jaCount[j] = k + 1; }
+typedef struct {
+    JaNode nodes[(SEQ_MAX_READING + 1) * JA_BEAM];
+    int    count[SEQ_MAX_READING + 1];
+} JaWorkspace;
+static void JaPut(JaWorkspace *ws, int j, int cost, int lid, int rid, int start, int prev, int idx) {
+    JaNode *b = &ws->nodes[j * JA_BEAM];
+    int k = ws->count[j];
+    if (k < JA_BEAM) { ws->count[j] = k + 1; }
     else {
         int w = 0;
         for (int i = 1; i < JA_BEAM; i++) if (b[i].cost > b[w].cost) w = i;
@@ -566,10 +569,12 @@ static void JaPut(int j, int cost, int lid, int rid, int start, int prev, int id
 typedef struct { int start, end, idx, lid, rid; } JaWord;   // idx < 0 = 사전에 없는 한 글자
 static int JaLatticeWords(const SeqLayout *sl, const wchar_t *r, int n, int leftRid, JaWord *words, int cap) {
     if (n <= 0 || n > SEQ_MAX_READING) return 0;
-    for (int j = 0; j <= n; j++) g_jaCount[j] = 0;
-    JaPut(0, 0, 0, leftRid, 0, -1, -2);                       // 문장 앞 (BOS, id 0) 또는 앞 문맥
+    JaWorkspace *ws = (JaWorkspace *)malloc(sizeof *ws);
+    if (!ws) return 0;
+    for (int j = 0; j <= n; j++) ws->count[j] = 0;
+    JaPut(ws, 0, 0, 0, leftRid, 0, -1, -2);                       // 문장 앞 (BOS, id 0) 또는 앞 문맥
     for (int i = 0; i < n; i++) {
-        if (!g_jaCount[i]) continue;
+        if (!ws->count[i]) continue;
         for (int j = i + 1; j <= n && j - i <= JA_MAXSEG; j++) {
             wchar_t seg[JA_MAXSEG + 1];
             wmemcpy(seg, r + i, (size_t)(j - i)); seg[j - i] = 0;
@@ -586,30 +591,31 @@ static int JaLatticeWords(const SeqLayout *sl, const wchar_t *r, int n, int left
                     if (c < 0) c = JA_UNK_COST;
                 }
                 int best = -1, bestCost = 0x3FFFFFFF;
-                for (int k = 0; k < g_jaCount[i]; k++) {
-                    const JaNode *p = &g_jaNodes[i * JA_BEAM + k];
+                for (int k = 0; k < ws->count[i]; k++) {
+                    const JaNode *p = &ws->nodes[i * JA_BEAM + k];
                     int t = p->cost + JConn_Cost(sl->conn, p->rid, lid) + c;
                     if (t < bestCost) { bestCost = t; best = i * JA_BEAM + k; }
                 }
-                if (best >= 0) JaPut(j, bestCost, lid, rid, i, best, idx);
+                if (best >= 0) JaPut(ws, j, bestCost, lid, rid, i, best, idx);
             }
         }
     }
     int end = -1, endCost = 0x7FFFFFFF;                       // 문장 끝 (EOS, id 0)
-    for (int k = 0; k < g_jaCount[n]; k++) {
-        const JaNode *p = &g_jaNodes[n * JA_BEAM + k];
+    for (int k = 0; k < ws->count[n]; k++) {
+        const JaNode *p = &ws->nodes[n * JA_BEAM + k];
         int t = p->cost + JConn_Cost(sl->conn, p->rid, 0);
         if (t < endCost) { endCost = t; end = n * JA_BEAM + k; }
     }
-    if (end < 0) return 0;
+    if (end < 0) { free(ws); return 0; }
     int chain[SEQ_MAX_READING + 1], nc = 0;
-    for (int x = end; x >= 0 && g_jaNodes[x].idx != -2 && nc <= SEQ_MAX_READING; x = g_jaNodes[x].prev) chain[nc++] = x;
-    if (nc == 0 || nc > cap) return 0;
+    for (int x = end; x >= 0 && ws->nodes[x].idx != -2 && nc <= SEQ_MAX_READING; x = ws->nodes[x].prev) chain[nc++] = x;
+    if (nc == 0 || nc > cap) { free(ws); return 0; }
     for (int k = nc - 1, w = 0; k >= 0; k--, w++) {
-        const JaNode *p = &g_jaNodes[chain[k]];
+        const JaNode *p = &ws->nodes[chain[k]];
         words[w].start = p->start; words[w].end = chain[k] / JA_BEAM;
         words[w].idx = p->idx; words[w].lid = p->lid; words[w].rid = p->rid;
     }
+    free(ws);
     return words[nc - 1].end == n ? nc : 0;
 }
 // 그 낱말의 표기 (사전에 없는 글자는 읽기 그대로)
@@ -1286,6 +1292,21 @@ static void FormatNum(double v, wchar_t *out, int cap) {   // 열 자리 남짓,
     _snwprintf(out, cap, L"%.10g", v);
     out[cap - 1] = 0;
 }
+static bool ParseDateField(const wchar_t **pp, wchar_t sep, int maxVal, int *out) {
+    const wchar_t *p = *pp;
+    if (*p < L'0' || *p > L'9') return false;
+    int v = 0;
+    while (*p >= L'0' && *p <= L'9') {
+        int d = (int)(*p - L'0');
+        if (v > (maxVal - d) / 10) return false;
+        v = v * 10 + d;
+        p++;
+    }
+    if (*p != sep) return false;
+    *pp = sep ? (p + 1) : p;
+    *out = v;
+    return true;
+}
 int SeqKb_VModeCands(const SeqLayout *sl, const wchar_t *reading, wchar_t items[][SEQ_MAX_OUT + 1], int cap) {
     if (!SeqKb_IsVMode(sl, reading) || !reading[1] || cap <= 0) return 0;
     const wchar_t *e = reading + 1;
@@ -1315,8 +1336,12 @@ int SeqKb_VModeCands(const SeqLayout *sl, const wchar_t *reading, wchar_t items[
             PUT(L"%ls%lc%ls", a, trad ? L'\x9EDE' : L'\x70B9', b);   // 点 / 點
         }
     } else if (ops == 0 && dots == 2) {                           // 날짜: 2026.10.3 → 2026年10月3日
+        const wchar_t *p = e;
         int y = 0, m = 0, d = 0;
-        if (swscanf(e, L"%d.%d.%d", &y, &m, &d) == 3 && y > 0 && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        if (ParseDateField(&p, L'.', INT_MAX, &y) &&
+            ParseDateField(&p, L'.', 12, &m) &&
+            ParseDateField(&p, L'\0', 31, &d) &&
+            y > 0 && m >= 1 && d >= 1) {
             PUT(L"%d\x5E74%d\x6708%d\x65E5", y, m, d);
             PUT(L"%04d-%02d-%02d", y, m, d);
         }

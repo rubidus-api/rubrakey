@@ -155,6 +155,7 @@ bool ChordLayout_LinesHaveChords(const KlayLines *L);
 int ChordLayout_ActionText(ChordLayout *cl, ChordEntry *e, const wchar_t *rhs, int isHold, bool forInput);
 int ChordLayout_MacroStepText(ChordLayout *cl, ChordMacroStep *st, const wchar_t *line, int *withDepth);
 int ChordLayout_LayerId(ChordLayout *cl, const wchar_t *name);   // 없으면 만든다. 가득 차면 -1
+bool ChordLayout_ValidActionParams(ChordActionType act, int p1, int p2);
 void ChordLayout_Free(ChordLayout *cl);
 
 void ChordKb_Init(ChordKbContext *c);

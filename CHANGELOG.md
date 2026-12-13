@@ -8,6 +8,20 @@ Releases before 1.0.0 carried the name **Jamotong** (자모통, `jamotong.dll` /
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-13
+
+### Changed
+- **Globe keycap icon across Windows binaries, documentation, and Pages**: replaced the placeholder keycap art with a globe keycap (`src/rubrakey.ico`, `docs/assets/icon.svg`, GitHub Pages favicon and landing header icon) to represent RubraKey's multilingual input support.
+
+### Fixed
+- **Settings apply atomicity and layout append aliasing (RFC-0025 M1)**: prepared the new layout list and merged any lazy-loaded layout bodies before freeing deleted layouts or replacing `live`, preventing an allocation failure from emptying active layouts or losing lazy-loaded state; checked `Config_ApplyEdited`, open, and revert allocation results in `settings_ui.c`; copied `LayoutConfig` by value in `Config_AppendLayout` before array reallocation.
+- **Commit request/completion separation and generation-guarded pending (RFC-0025 T1)**: decoupled synchronous rejection, asynchronous `TF_S_ASYNC` acceptance, and execution failure in `commit_txn.c` / `edit_session.c`, propagating synchronous failures under `TF_ES_ASYNCDONTCARE` and avoiding re-insertion when only caret advancement fails; generalized pending retry from a single character to `192`-wchar strings matching `SeqResult.committed`, bound to target context and activation generation.
+- **Bounded Scintilla and RichEdit selection reading (RFC-0025 M2)**: restricted Scintilla block-hanja reads to single stream selections via `SCI_GETTEXTRANGE` without falling back to RichEdit/EDIT on failure, and switched RichEdit selection reads to bounded `EM_GETTEXTRANGE`.
+- **Shared pointer-wheel validation and overflow guards (RFC-0025 N1)**: unified `±10000` pointer-wheel bounds across text parsing (`chord_parse.c`), binary `.jmb` loading (`jlay.c`), and execution (`chord_layout.c`), with `long long` range checks before `WHEEL_DELTA` multiplication.
+- **Bounded V-mode date parsing (RFC-0025 N2)**: replaced `swscanf` `%d` in `SeqKb_VModeCands` with strict per-field bounded parsing to avoid signed integer overflow on oversized years/months/days.
+- **Cleanup tool message ownership and completion fallback (RFC-0025 M3)**: freed `_wcsdup` status strings on `PostMessageW` failure and added a synchronous `SendMessageW` fallback for `WM_DONE` when the cleanup window is still alive so the UI does not remain permanently busy.
+- **Concurrency, reentrancy, and C23 portability hardening (RFC-0025 C1–C4, §3)**: replaced lazy mutable CRC-32 table initialization with a compile-time `const` table and `Rd16` value decoding (`jdict.c`), added `SIZE_MAX` buffer guards (`jlay_build.c`), moved the Japanese lattice workspace off global arrays, made `g_ourEditDepth` `_Thread_local`, moved sequence candidate UI buffers onto each `RubraKeyTextService` instance, guarded caret-move probes by candidate generation and overflow-free coordinate comparison, and detached `CandidateUI` session state with a copied selection string before invoking external callbacks.
+
 ## [1.0.0] - 2026-12-13
 
 ### Changed

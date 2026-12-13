@@ -93,7 +93,8 @@ static bool CommitText(RubraKeyTextService *obj, ITfContext *pic, const wchar_t 
         return EditCtl_ReplaceSelection(edit, str);
     }
     EditSessionData esd = {0};
-    wcsncpy(esd.committed, str, 127); esd.committed[127] = L'\0';
+    wcsncpy(esd.committed, str, RBK_COMMIT_CAP - 1);
+    esd.committed[RBK_COMMIT_CAP - 1] = L'\0';
     HRESULT hr = RequestEditSessionData(obj, pic, &esd);   // 비-EDIT(터미널·네이티브): TSF + 캐럿 캡처
     if (FAILED(hr)) RbkDiag("COMMIT fail hr=0x%08lX", (unsigned long)hr);
     return SUCCEEDED(hr);
@@ -190,19 +191,34 @@ static void CompTarget_Remember(RubraKeyTextService *obj, ITfContext *pic) {
     obj->compTargetHwnd = EditCtl_FocusEditWindow();
 }
 
-void RubraKey_PendingClear(RubraKeyTextService *obj) {
-    if (obj->cpPendingCtx) { obj->cpPendingCtx->lpVtbl->Release(obj->cpPendingCtx); obj->cpPendingCtx = NULL; }
-    obj->cpPendingHwnd = NULL;
-    obj->cpPendingCommit = 0;
+static void PendingAddRefCtx(void *ctx) {
+    ITfContext *c = (ITfContext*)ctx;
+    if (c) c->lpVtbl->AddRef(c);
+}
+static void PendingReleaseCtx(void *ctx) {
+    ITfContext *c = (ITfContext*)ctx;
+    if (c) c->lpVtbl->Release(c);
 }
 
-static void Pending_Set(RubraKeyTextService *obj, wchar_t ch, HWND hwnd, ITfContext *ctx) {
-    if (obj->cpPendingCommit)   // 보류 칸은 하나 — 앞의 것을 밀어낸다(로그로 남긴다)
-        RbkDiag("PENDING drop U+%04X (replaced)", (unsigned)obj->cpPendingCommit);
-    RubraKey_PendingClear(obj);
-    obj->cpPendingCommit = ch;
-    obj->cpPendingHwnd = hwnd;
-    if (ctx) { ctx->lpVtbl->AddRef(ctx); obj->cpPendingCtx = ctx; }
+void RubraKey_PendingClear(RubraKeyTextService *obj) {
+    CommitPending_Clear(&obj->cpPending, PendingReleaseCtx);
+}
+
+static void Pending_Set(RubraKeyTextService *obj, const wchar_t *text, HWND hwnd, ITfContext *ctx, unsigned gen) {
+    if (obj->cpPending.text[0])   // 보류 칸은 하나 — 앞의 것을 밀어낸다(로그로 남긴다)
+        RbkDiag("PENDING drop U+%04X (replaced)", (unsigned)obj->cpPending.text[0]);
+    CommitPending_Set(&obj->cpPending, text, hwnd, ctx, gen, PendingAddRefCtx, PendingReleaseCtx);
+}
+
+static void OnAsyncCommitComplete(void *user, void *ctx, const wchar_t *text, unsigned gen, unsigned opId, bool ok) {
+    RubraKeyTextService *obj = (RubraKeyTextService*)user;
+    (void)opId;
+    if (!obj || ok) return;
+    if (obj->deactivated || !obj->threadMgr || gen != obj->compSessionGen) {
+        RbkDiag("TRANS async fail dropped (deactivated=%d gen=%u/%u)", (int)obj->deactivated, gen, obj->compSessionGen);
+        return;
+    }
+    Pending_Set(obj, text, NULL, (ITfContext*)ctx, gen);
 }
 
 // 포커스를 떠날 때: 확정 전용 경로에 남은 음절을 **기억한 대상**에 정확히 한 번 넣는다(Q1 확정).
@@ -218,16 +234,16 @@ static void Transition_FlushComposition(RubraKeyTextService *obj, const char *wh
     wchar_t ch = Fsm_Flush(&obj->fsm);
     if (!ch) return;
     wchar_t cs[2] = { ch, L'\0' };
-    BOOL done = FALSE;
+    CommitOutcome outcome = COMMIT_EXEC_FAILED;
     if (a == TRANS_EDIT_REPLACE) {
-        done = EditCtl_ReplaceSelection(eh, cs) ? TRUE : FALSE;   // B1 판정 (EDIT 판정이 최종)
+        outcome = EditCtl_ReplaceSelection(eh, cs) ? COMMIT_SYNC_OK : COMMIT_EXEC_FAILED;   // B1 판정 (EDIT 판정이 최종)
     } else if (a == TRANS_ASYNC_SESSION) {
-        EditSessionData esd = {0}; esd.committed[0] = ch;
-        HRESULT hr = RequestEditSessionDataEx(obj, obj->compTargetCtx, &esd, TF_ES_ASYNCDONTCARE | TF_ES_READWRITE);
-        done = SUCCEEDED(hr);
+        outcome = RequestCommitSessionAsync(obj, obj->compTargetCtx, cs, obj->compSessionGen,
+                                            ++obj->commitOpSeq, OnAsyncCommitComplete);
     }
-    RbkDiag("TRANS %s flush U+%04X action=%d done=%d", why, (unsigned)ch, (int)a, (int)done);
-    if (!done) Pending_Set(obj, ch, editOk ? eh : NULL, obj->compTargetCtx);
+    RbkDiag("TRANS %s flush U+%04X action=%d outcome=%d", why, (unsigned)ch, (int)a, (int)outcome);
+    if (outcome == COMMIT_REJECTED || outcome == COMMIT_EXEC_FAILED)
+        Pending_Set(obj, cs, editOk ? eh : NULL, obj->compTargetCtx, obj->compSessionGen);
 }
 
 // 순차 입력(중국어·일본어)의 읽기도 포커스 이동·밖에서의 전환에서 잃지 않는다 — 읽기는 미리보기(오버레이)일 뿐
@@ -240,16 +256,17 @@ static void Transition_FlushSeq(RubraKeyTextService *obj, const char *why) {
     if (!r.committed[0]) return;
     HWND eh = obj->compTargetHwnd;
     bool editOk = eh && IsWindow(eh) && GetWindowThreadProcessId(eh, NULL) == GetCurrentThreadId();
-    BOOL done = FALSE;
+    CommitOutcome outcome = COMMIT_EXEC_FAILED;
     if (editOk) {
-        done = EditCtl_ReplaceSelection(eh, r.committed) ? TRUE : FALSE;
+        outcome = EditCtl_ReplaceSelection(eh, r.committed) ? COMMIT_SYNC_OK : COMMIT_EXEC_FAILED;
     } else if (obj->compTargetCtx) {
-        EditSessionData esd = {0};
-        lstrcpynW(esd.committed, r.committed, 121);
-        done = SUCCEEDED(RequestEditSessionDataEx(obj, obj->compTargetCtx, &esd, TF_ES_ASYNCDONTCARE | TF_ES_READWRITE));
+        outcome = RequestCommitSessionAsync(obj, obj->compTargetCtx, r.committed, obj->compSessionGen,
+                                            ++obj->commitOpSeq, OnAsyncCommitComplete);
     }
     PreeditOverlay_Hide();
-    RbkDiag("TRANS %s seq flush %u chars done=%d", why, (unsigned)wcslen(r.committed), (int)done);
+    RbkDiag("TRANS %s seq flush %u chars outcome=%d", why, (unsigned)wcslen(r.committed), (int)outcome);
+    if (outcome == COMMIT_REJECTED || outcome == COMMIT_EXEC_FAILED)
+        Pending_Set(obj, r.committed, editOk ? eh : NULL, obj->compTargetCtx, obj->compSessionGen);
 }
 
 // compartment 통지 등 '밖'에서 자판이 바뀐 뒤의 공통 뒤처리. 키 싱크의 자판 전환 경로와 같은 순서:
@@ -280,6 +297,7 @@ static void RubraKey_FoldInput(RubraKeyTextService *obj) {
     ResetComposition(obj);               // 인라인 Finalize + FSM·모아치기·칩·조합 대상
     CodeInput_Hide();
     if (CandidateUI_IsVisible()) RbkDiag("FOLD cancels candidates tid=%lu", (unsigned long)GetCurrentThreadId());
+    obj->candGen++;
     CandidateUI_Cancel();                // 콜백 경유로 pic 참조까지 정리
     UiCodeHide(obj);                     // UWP 헬퍼가 그린 것들 (RFC-0015)
     UiCandHide(obj);
@@ -701,6 +719,7 @@ static void OnHanjaSelected(int index, const wchar_t *str, void *ctx) {
 static void OnHanjaCancelled(void *ctx) {
     RubraKeyTextService *obj = (RubraKeyTextService*)ctx;
     if (!obj) return;
+    obj->candGen++;
     // 교체 불가 호스트(확정 전용 경로)에서는 한자키가 조합 음절을 **문서에 넣지 않고 칩으로 쥔 채** 후보를 띄운다(keepComposing).
     //   후보를 닫으면 조합은 그대로 이어지지만 칩은 다시 그려지지 않아, 음절이 살아 있는데 화면에서는 사라진 것처럼 보였다.
     //   Esc·밖을 눌러 닫기·창 이동 모두 이 콜백을 지난다 — 조합이 남아 있으면 칩을 다시 그린다. 조합이 없으면(교체 가능 호스트는
@@ -714,12 +733,20 @@ static void OnHanjaCancelled(void *ctx) {
 
 // ── 순차 입력의 후보 (RFC-0016 §6.4) ───────────────────────────────────────────────
 //   읽기는 우리 소유 preedit 이고, 고른 결과만 문서로 간다. 늦게 온 선택은 세대가 걸러 낸다.
-static SeqCandidates g_seqCands;          // 지금 띄운 묶음 (입력 스레드 하나가 쓴다)
-// 후보창은 **포인터 배열을 그대로 붙잡아** 그린다(복사하지 않는다) — 창이 살아 있는 동안 같이
-// 살아야 하므로 스택이 아니라 여기 둔다. (실기 2026-09-23: 스택 배열을 넘겨 한 줄만 보였다.)
-static wchar_t *g_seqCandPtrs[SEQ_MAX_CANDS];
-static wchar_t g_seqNotes[SEQ_MAX_CANDS][48];      // 후보 옆의 성조 병음 (0.66.0) — 창과 함께 산다
-static wchar_t *g_seqNotePtrs[SEQ_MAX_CANDS];
+//   후보창이 포인터 배열을 붙잡아 그리므로 서비스 인스턴스별 힙 블록에 지연 할당해 둔다(C2).
+struct RbkSeqUiState {
+    SeqCandidates cands;
+    wchar_t      *candPtrs[SEQ_MAX_CANDS];
+    wchar_t       notes[SEQ_MAX_CANDS][48];
+    wchar_t      *notePtrs[SEQ_MAX_CANDS];
+    SeqSegments   segs;
+    bool          segMode;
+};
+static RbkSeqUiState *SeqUiEnsure(RubraKeyTextService *obj) {
+    if (!obj) return NULL;
+    if (!obj->seqUi) obj->seqUi = (RbkSeqUiState *)calloc(1, sizeof *obj->seqUi);
+    return obj->seqUi;
+}
 static void SeqApply(RubraKeyTextService *obj, ITfContext *pic, const SeqResult *r);
 
 // 자판별 선택 (Layout Options 탭): 문장 후보·추천 단어
@@ -738,25 +765,24 @@ static void SeqReleaseCandCtx(RubraKeyTextService *obj) {
 // 일본어 문절 편집 (0.73.0, RFC-0022 P2): 변환한 문장을 문절로 나눠 ←→ 로 옮기고 Shift+←→ 로 길이를 바꾸고 문절마다 후보를
 //   고른다. 읽기는 엔진에 그대로 있고, 화면(미리보기·후보창 머리줄)에는 바꾼 문장을 고치는 문절에 [ ] 를 둘러 보인다.
 //   확정은 언제나 엔진의 SeqKb_Flush 한 길 — 엔터·그 밖의 글쇠·포커스 이동 모두 보이는 문장(괄호 없이)을 넣는다.
-static SeqSegments g_seqSegs;     // 입력 스레드 하나가 쓴다 (g_seqCands 와 같다)
-static bool g_seqSegMode;
 static void SeqLeaveSegments(RubraKeyTextService *obj) {
-    if (!g_seqSegMode) return;
-    g_seqSegMode = false;
+    if (!obj || !obj->seqUi || !obj->seqUi->segMode) return;
+    obj->seqUi->segMode = false;
     SeqKb_JaSegSync(&obj->seqKb, NULL);
 }
 // 후보창의 문절 글쇠 (창은 이미 닫혔다)
 static void OnSeqSegmentKey(UINT vkf, int index, void *ctx) {
     RubraKeyTextService *obj = (RubraKeyTextService*)ctx;
     if (!obj) return;
+    RbkSeqUiState *ui = obj->seqUi;
     LayoutConfig *layout = Config_GetCurrentLayout(&obj->config);
     ITfContext *pic = obj->candCtx.pic;
     const SeqLayout *sl = (layout && layout->type == LAYOUT_TYPE_SEQUENCE) ? (const SeqLayout*)layout->pSeqLayout : NULL;
     const UINT vk = vkf & 0xFFu;
     const bool shift = (vkf & CAND_KEY_SHIFT) != 0;
-    if (!g_seqSegMode || !sl || !pic) { SeqLeaveSegments(obj); SeqReleaseCandCtx(obj); return; }
+    if (!ui || !ui->segMode || !sl || !pic) { SeqLeaveSegments(obj); SeqReleaseCandCtx(obj); return; }
     if ((vk == VK_LEFT || vk == VK_RIGHT) && shift) {            // 길이: 못 바꾸면 그대로 다시 보인다
-        SeqKb_JaSegResize(&obj->seqKb, sl, &g_seqSegs, vk == VK_RIGHT ? 1 : -1);
+        SeqKb_JaSegResize(&obj->seqKb, sl, &ui->segs, vk == VK_RIGHT ? 1 : -1);
         if (SeqShowSegments(obj, pic, sl)) return;
     } else if (vk == VK_BACK || (vk >= VK_F6 && vk <= VK_F10)) {   // 읽기로 돌아간다 (F6~F10 은 이어서 읽기를 가나 꼴로)
         SeqLeaveSegments(obj);
@@ -765,14 +791,14 @@ static void OnSeqSegmentKey(UINT vkf, int index, void *ctx) {
         lstrcpynW(cr.composing, SeqKb_Reading(&obj->seqKb), (int)(sizeof cr.composing / sizeof cr.composing[0]));
         SeqApply(obj, pic, &cr);
     } else {
-        SeqKb_JaSegChoose(&obj->seqKb, &g_seqSegs, &g_seqCands, index);   // 하이라이트한 후보가 그 문절의 표기다
+        SeqKb_JaSegChoose(&obj->seqKb, &ui->segs, &ui->cands, index);   // 하이라이트한 후보가 그 문절의 표기다
         if (vk == VK_LEFT || vk == VK_RIGHT) {
-            SeqKb_JaSegMove(&g_seqSegs, vk == VK_RIGHT ? 1 : -1);
+            SeqKb_JaSegMove(&ui->segs, vk == VK_RIGHT ? 1 : -1);
             if (SeqShowSegments(obj, pic, sl)) return;
         } else {                                                  // 엔터와 그 밖의 글쇠: 보이는 문장을 확정
-            SeqKb_JaSegSync(&obj->seqKb, &g_seqSegs);
+            SeqKb_JaSegSync(&obj->seqKb, &ui->segs);
             SeqResult r = SeqKb_Flush(&obj->seqKb, sl);
-            g_seqSegMode = false;
+            ui->segMode = false;
             if (r.eaten) SeqApply(obj, pic, &r);
         }
     }
@@ -790,6 +816,7 @@ static void SeqLiveRefresh(RubraKeyTextService *obj, ITfContext *pic, const SeqL
 static void OnSeqCandidateKey(UINT vk, int index, void *ctx) {
     RubraKeyTextService *obj = (RubraKeyTextService*)ctx;
     if (!obj) return;
+    RbkSeqUiState *ui = obj->seqUi;
     LayoutConfig *layout = Config_GetCurrentLayout(&obj->config);
     ITfContext *pic = obj->candCtx.pic;
     if (layout && layout->type == LAYOUT_TYPE_SEQUENCE && layout->pSeqLayout && pic) {
@@ -797,7 +824,7 @@ static void OnSeqCandidateKey(UINT vk, int index, void *ctx) {
         SeqResult r; memset(&r, 0, sizeof r);
         if (vk == VK_RETURN)      r = SeqKb_Flush(&obj->seqKb, sl);
         else if (vk == VK_ESCAPE) r = SeqKb_Cancel(&obj->seqKb);
-        else                      r = SeqKb_ChoosePart(&obj->seqKb, sl, &g_seqCands, index, vk == VK_OEM_6);
+        else if (ui)              r = SeqKb_ChoosePart(&obj->seqKb, sl, &ui->cands, index, vk == VK_OEM_6);
         if (r.eaten) SeqApply(obj, pic, &r);
         if (SeqKb_Reading(&obj->seqKb)[0] && SeqOpenCandidates(obj, pic, sl, sl->zh != 0)) return;   // 以词定字 뒤 남은 읽기
     }
@@ -808,19 +835,20 @@ static void OnSeqCandidateSelected(int index, const wchar_t *str, void *ctx) {
     (void)str;
     RubraKeyTextService *obj = (RubraKeyTextService*)ctx;
     if (!obj) return;
+    RbkSeqUiState *ui = obj->seqUi;
     LayoutConfig *layout = Config_GetCurrentLayout(&obj->config);
-    if (layout && layout->type == LAYOUT_TYPE_SEQUENCE && layout->pSeqLayout) {
+    if (ui && layout && layout->type == LAYOUT_TYPE_SEQUENCE && layout->pSeqLayout) {
         const SeqLayout *sl = (const SeqLayout*)layout->pSeqLayout;
-        if (g_seqSegMode) {   // 일본어 문절 편집: 숫자는 그 문절의 후보를 고르고 다음 문절로 (끝 문절이면 그 자리)
-            if (obj->candCtx.pic && SeqKb_JaSegChoose(&obj->seqKb, &g_seqSegs, &g_seqCands, index)) {
-                SeqKb_JaSegMove(&g_seqSegs, 1);
+        if (ui->segMode) {   // 일본어 문절 편집: 숫자는 그 문절의 후보를 고르고 다음 문절로 (끝 문절이면 그 자리)
+            if (obj->candCtx.pic && SeqKb_JaSegChoose(&obj->seqKb, &ui->segs, &ui->cands, index)) {
+                SeqKb_JaSegMove(&ui->segs, 1);
                 if (SeqShowSegments(obj, obj->candCtx.pic, sl)) return;
             }
             SeqLeaveSegments(obj);
             SeqReleaseCandCtx(obj);
             return;
         }
-        SeqResult r = SeqKb_Choose(&obj->seqKb, sl, &g_seqCands, index);
+        SeqResult r = SeqKb_Choose(&obj->seqKb, sl, &ui->cands, index);
         if (r.eaten) SeqApply(obj, obj->candCtx.pic, &r);
         // 앞부분만 바꿨으면 남은 읽기의 후보를 곧바로 다시 띄운다 (이어 치기 변환 — 중국어 병음의 문장).
         //   후보창은 콜백 전에 닫혔다(candidate_ui.c SelectIndex). 문맥 참조는 새 후보창이 이어받는다.
@@ -834,6 +862,7 @@ static void OnSeqCandidateSelected(int index, const wchar_t *str, void *ctx) {
 static void OnSeqCandidateCancelled(void *ctx) {
     RubraKeyTextService *obj = (RubraKeyTextService*)ctx;
     if (!obj) return;
+    obj->candGen++;
     SeqLeaveSegments(obj);                               // 문절 편집이었으면 나간다 — 읽기로 돌아간다
     SeqResult r = SeqKb_CancelCandidates(&obj->seqKb);   // 읽기는 그대로 남는다
     if (r.eaten) SeqApply(obj, obj->candCtx.pic, &r);
@@ -843,9 +872,11 @@ static void OnSeqCandidateCancelled(void *ctx) {
 // 읽기를 후보로 바꿔 후보창을 연다 (§6.4). 변환 글쇠와, 앞부분을 고른 뒤 남은 읽기의 이어 변환이 함께 쓴다.
 //   후보가 없으면 false — 엔진 상태는 그대로다.
 static bool SeqOpenCandidates(RubraKeyTextService *obj, ITfContext *pic, const SeqLayout *sl, bool live) {
+    RbkSeqUiState *ui = SeqUiEnsure(obj);
+    if (!ui) return false;
     SeqLeaveSegments(obj);
     // live = 치는 동안 (중국어 방식): 쌍병의 반쯤 친 음절(보류)은 정착시키지 않고 조합에 그대로 보인다
-    if (!SeqKb_ConvertEx(&obj->seqKb, sl, SeqFlags(obj) | (live ? SEQ_CONV_LIVE : 0), &g_seqCands)) return false;
+    if (!SeqKb_ConvertEx(&obj->seqKb, sl, SeqFlags(obj) | (live ? SEQ_CONV_LIVE : 0), &ui->cands)) return false;
     // 변환이 보류한 글자를 읽기로 정착시켰으므로 화면의 조합도 새로 그린다 —
     // 아니면 후보를 고르는 동안 `にほn` 처럼 옛 글자가 남는다 (실기 2026-09-24).
     SeqResult cr; memset(&cr, 0, sizeof cr);
@@ -856,7 +887,7 @@ static bool SeqOpenCandidates(RubraKeyTextService *obj, ITfContext *pic, const S
         lstrcpynW(cr.composing + n, obj->seqKb.pending, (int)(sizeof cr.composing / sizeof cr.composing[0] - n));
     }
     SeqApply(obj, pic, &cr);
-    for (int i = 0; i < g_seqCands.count; i++) g_seqCandPtrs[i] = g_seqCands.items[i];
+    for (int i = 0; i < ui->cands.count; i++) ui->candPtrs[i] = ui->cands.items[i];
     RECT rc; int x = 0, y = 0, caretTop = 0;
     if (GetCaretScreenRect(obj, &rc)) { x = rc.left; y = rc.bottom; caretTop = rc.top; }
     if (obj->candCtx.pic != pic) {
@@ -866,6 +897,7 @@ static bool SeqOpenCandidates(RubraKeyTextService *obj, ITfContext *pic, const S
     CandidateUI_SetStyle(obj->config.options.candFont, obj->config.options.candFontSize);
     if (!GetLiveCaretScreenRect(&obj->candAnchorRect)) obj->candAnchorRect = rc;
     obj->candAnchorValid = TRUE;   // light dismiss 기준 (B10) — 살아 있는 캐럿 자리로
+    obj->candGen++;
     CandidateUI_SetPinyinKeys(sl->zh ? OnSeqCandidateKey : NULL);   // 중국어 병음 방식의 글쇠
     CandidateUI_SetDigitsToInput(SeqKb_IsVMode(sl, SeqKb_Reading(&obj->seqKb)));   // V 모드: 숫자·- 는 식으로
     {   // 머리줄 = 바꾸는 읽기 (보류도), 가로 후보줄 = 자판 선택 (RFC-0020 P2)
@@ -879,14 +911,14 @@ static bool SeqOpenCandidates(RubraKeyTextService *obj, ITfContext *pic, const S
     {   // 성조 병음 (자판 선택 Tones, 기본 켬)
         const LayoutConfig *cur = Config_GetCurrentLayout(&obj->config);
         bool tones = sl->zh && sl->tones && !(cur && cur->optNoTones);
-        for (int i = 0; i < g_seqCands.count; i++) {
-            g_seqNotes[i][0] = L'\0';
-            if (tones) SeqLayout_ToneOf(sl, g_seqCands.items[i], g_seqNotes[i], 48);
-            g_seqNotePtrs[i] = g_seqNotes[i];
+        for (int i = 0; i < ui->cands.count; i++) {
+            ui->notes[i][0] = L'\0';
+            if (tones) SeqLayout_ToneOf(sl, ui->cands.items[i], ui->notes[i], 48);
+            ui->notePtrs[i] = ui->notes[i];
         }
-        CandidateUI_SetNotes(g_seqNotePtrs);   // 늘 준다 (성조가 없으면 빈 줄) — 부호값 주석은 한자 후보창에만 (일본어 실기 2026-10-04)
+        CandidateUI_SetNotes(ui->notePtrs);   // 늘 준다 (성조가 없으면 빈 줄) — 부호값 주석은 한자 후보창에만 (일본어 실기 2026-10-04)
     }
-    if (!CandidateUI_Show(x, y, caretTop, g_seqCandPtrs, g_seqCands.count, 0,
+    if (!CandidateUI_Show(x, y, caretTop, ui->candPtrs, ui->cands.count, 0,
                           OnSeqCandidateSelected, OnSeqCandidateCancelled, obj)) {
         SeqKb_CancelCandidates(&obj->seqKb);   // 못 띄웠으면 읽기 그대로 (잃는 것 없음)
         if (obj->candCtx.pic) { obj->candCtx.pic->lpVtbl->Release(obj->candCtx.pic); obj->candCtx.pic = NULL; }
@@ -894,13 +926,14 @@ static bool SeqOpenCandidates(RubraKeyTextService *obj, ITfContext *pic, const S
     return true;
 }
 
-// 문절 편집의 화면: 고치는 문절의 후보창 + 바꾼 문장(고치는 문절에 [ ]). g_seqSegs 가 지금의 문절이다.
+// 문절 편집의 화면: 고치는 문절의 후보창 + 바꾼 문장(고치는 문절에 [ ]). ui->segs 가 지금의 문절이다.
 static bool SeqShowSegments(RubraKeyTextService *obj, ITfContext *pic, const SeqLayout *sl) {
-    if (!SeqKb_JaSegCands(&obj->seqKb, sl, &g_seqSegs, &g_seqCands)) return false;
-    g_seqSegMode = true;
-    SeqKb_JaSegSync(&obj->seqKb, &g_seqSegs);
+    RbkSeqUiState *ui = SeqUiEnsure(obj);
+    if (!ui || !SeqKb_JaSegCands(&obj->seqKb, sl, &ui->segs, &ui->cands)) return false;
+    ui->segMode = true;
+    SeqKb_JaSegSync(&obj->seqKb, &ui->segs);
     wchar_t show[SEQ_MAX_SEGS * (SEQ_MAX_OUT + 1) + 4];
-    SeqKb_JaSegText(&g_seqSegs, true, show, (int)(sizeof show / sizeof show[0]));
+    SeqKb_JaSegText(&ui->segs, true, show, (int)(sizeof show / sizeof show[0]));
     const wchar_t *view = show;   // 긴 문장: 고치는 문절이 보이게 그 조금 앞부터
     const wchar_t *mark = wcschr(show, L'[');
     if (wcslen(show) > 56 && mark && mark - show > 20) view = mark - 12;
@@ -908,7 +941,7 @@ static bool SeqShowSegments(RubraKeyTextService *obj, ITfContext *pic, const Seq
     cr.eaten = true;
     lstrcpynW(cr.composing, view, (int)(sizeof cr.composing / sizeof cr.composing[0]));
     SeqApply(obj, pic, &cr);
-    for (int i = 0; i < g_seqCands.count; i++) { g_seqCandPtrs[i] = g_seqCands.items[i]; g_seqNotes[i][0] = L'\0'; g_seqNotePtrs[i] = g_seqNotes[i]; }
+    for (int i = 0; i < ui->cands.count; i++) { ui->candPtrs[i] = ui->cands.items[i]; ui->notes[i][0] = L'\0'; ui->notePtrs[i] = ui->notes[i]; }
     RECT rc; int x = 0, y = 0, caretTop = 0;
     if (GetCaretScreenRect(obj, &rc)) { x = rc.left; y = rc.bottom; caretTop = rc.top; }
     if (obj->candCtx.pic != pic) {
@@ -918,6 +951,7 @@ static bool SeqShowSegments(RubraKeyTextService *obj, ITfContext *pic, const Seq
     CandidateUI_SetStyle(obj->config.options.candFont, obj->config.options.candFontSize);
     if (!GetLiveCaretScreenRect(&obj->candAnchorRect)) obj->candAnchorRect = rc;
     obj->candAnchorValid = TRUE;
+    obj->candGen++;
     CandidateUI_SetPinyinKeys(NULL);
     CandidateUI_SetSegmentKeys(OnSeqSegmentKey);
     CandidateUI_SetDigitsToInput(false);
@@ -926,8 +960,8 @@ static bool SeqShowSegments(RubraKeyTextService *obj, ITfContext *pic, const Seq
         const LayoutConfig *cl0 = Config_GetCurrentLayout(&obj->config);
         CandidateUI_SetHorizontal(cl0 && cl0->optBar);
     }
-    CandidateUI_SetNotes(g_seqNotePtrs);
-    if (!CandidateUI_Show(x, y, caretTop, g_seqCandPtrs, g_seqCands.count, 0,
+    CandidateUI_SetNotes(ui->notePtrs);
+    if (!CandidateUI_Show(x, y, caretTop, ui->candPtrs, ui->cands.count, 0,
                           OnSeqCandidateSelected, OnSeqCandidateCancelled, obj)) {
         SeqLeaveSegments(obj);
         SeqKb_CancelCandidates(&obj->seqKb);
@@ -1142,7 +1176,7 @@ static void SeqApply(RubraKeyTextService *obj, ITfContext *pic, const SeqResult 
     const wchar_t *p = r->committed;
     do {
         EditSessionData esd = {0};
-        lstrcpynW(esd.committed, p, 121);
+        lstrcpynW(esd.committed, p, RBK_COMMIT_CAP);
         size_t take = wcslen(esd.committed);
         // 나눌 자리가 서로게이트 쌍 가운데면 한 글자 앞으로 당긴다 — 반쪽짜리 코드 단위를 보내면
         // 그 글자는 문서에서 깨진다 (BMP 밖 글자를 내는 표에서만 나오지만, 나누는 쪽이 책임진다).
@@ -1326,13 +1360,13 @@ static HRESULT STDMETHODCALLTYPE KES_OnTestKeyDown(ITfKeyEventSink *pThis, ITfCo
 
     // 밖에서 온 자판 전환 때 확정 못 한 음절이 있으면, 키 이벤트 안(동기 세션 허용)인 지금 먼저 넣는다.
     // 포커스를 떠날 때 넣지 못한 음절도 여기서 — 단 **그 대상으로 돌아왔을 때만**, 한 번만(W1-09 Q2).
-    if (obj->cpPendingCommit && pic) {
-        HWND fe = obj->cpPendingHwnd ? EditCtl_FocusEditWindow() : NULL;
-        if (Trans_PendingMatches(obj->cpPendingHwnd, obj->cpPendingCtx, fe, pic)) {
-            wchar_t cs[2] = { obj->cpPendingCommit, L'\0' };
-            RubraKey_PendingClear(obj);   // 재시도는 한 번 — 실패해도 다시 보류하지 않는다
-            bool ok = CommitText(obj, pic, cs);
-            RbkDiag("PENDING retry U+%04X ok=%d", (unsigned)cs[0], (int)ok);
+    if (obj->cpPending.text[0] && pic) {
+        HWND fe = obj->cpPending.hwnd ? EditCtl_FocusEditWindow() : NULL;
+        wchar_t pending[RBK_COMMIT_CAP];
+        if (CommitPending_Take(&obj->cpPending, fe, pic, obj->compSessionGen,
+                               pending, RBK_COMMIT_CAP, PendingReleaseCtx)) {
+            bool ok = CommitText(obj, pic, pending);
+            RbkDiag("PENDING retry len=%u ok=%d", (unsigned)wcslen(pending), (int)ok);
         }
     }
 
@@ -1802,6 +1836,7 @@ static HRESULT STDMETHODCALLTYPE KES_OnKeyDown(ITfKeyEventSink *pThis, ITfContex
                 CandidateUI_SetStyle(obj->config.options.candFont, obj->config.options.candFontSize);
                 if (!GetLiveCaretScreenRect(&obj->candAnchorRect)) obj->candAnchorRect = rcSel;
                 obj->candAnchorValid = TRUE;   // light dismiss 기준 (B10) — 살아 있는 캐럿 자리로
+                obj->candGen++;
                 CandidateUI_SetViewWindow(ContextViewWindow(pic));
                 CandidateUI_SetTitle(searchStr);   // 머리줄: 한자로 바꿀 한글 (RFC-0020 P2)
                 if (!CandidateUI_Show(x, y, caretTop, cands, count, replaceLen, OnHanjaSelected, OnHanjaCancelled, obj)) {
@@ -1890,7 +1925,8 @@ static HRESULT STDMETHODCALLTYPE KES_OnKeyDown(ITfKeyEventSink *pThis, ITfContex
             SeqResult r;
             if (sl->convertVk && (UINT)wParam == (UINT)sl->convertVk && SeqKb_CanConvert(&obj->seqKb, sl)) {
                 // 일본어 (0.73.0): 문절 둘 이상으로 갈리는 읽기는 문절 편집으로 — 문장 후보를 끈 자판은 예전 목록
-                if (sl->ja && (SeqFlags(obj) & SEQ_CONV_SENTENCE) && SeqKb_JaSegments(&obj->seqKb, sl, &g_seqSegs)
+                RbkSeqUiState *ui = SeqUiEnsure(obj);
+                if (ui && sl->ja && (SeqFlags(obj) & SEQ_CONV_SENTENCE) && SeqKb_JaSegments(&obj->seqKb, sl, &ui->segs)
                     && SeqShowSegments(obj, pic, sl)) {
                     if (pfEaten) *pfEaten = TRUE;
                     goto kd_done;
@@ -2317,6 +2353,8 @@ static ULONG STDMETHODCALLTYPE TIP_Release(ITfTextInputProcessor *pThis) {
     RubraKeyTextService *obj = (RubraKeyTextService*)pThis;
     ULONG res = InterlockedDecrement(&obj->refCount);
     if (res == 0) {
+        RubraKey_PendingClear(obj);
+        free(obj->seqUi); obj->seqUi = NULL;
         Config_Free(&obj->config);   // 레이아웃 리소스(플러그인 DLL/컨텍스트·name) 해제 — live의 유일 소유자
         InterlockedDecrement(&g_DllRefCount);
         HeapFree(GetProcessHeap(), 0, obj);
@@ -2373,20 +2411,21 @@ static ULONG STDMETHODCALLTYPE TLS_AddRef(ITfTextLayoutSink *pThis)  { RubraKeyT
 static ULONG STDMETHODCALLTYPE TLS_Release(ITfTextLayoutSink *pThis) { RubraKeyTextService *obj = IMPL_TO_OBJ(TLS, pThis); return obj->lpVtblTIP->Release((ITfTextInputProcessor*)obj); }
 static HRESULT STDMETHODCALLTYPE TLS_OnLayoutChange(ITfTextLayoutSink *pThis, ITfContext *pic, TsLayoutCode lcode, ITfContextView *pView) {
     RubraKeyTextService *obj = IMPL_TO_OBJ(TLS, pThis);
-    (void)pic; (void)pView;
+    (void)pView;
     if (!CandidateUI_IsVisible() || RubraKey_InOurEdit()) return S_OK;
     if (lcode == TS_LC_DESTROY) { CandidateUI_Cancel(); return S_OK; }
     if (!obj->candAnchorValid) return S_OK;
     RECT now;
     if (GetLiveCaretScreenRect(&now)) {                       // 고전 캐럿이 있는 앱은 바로 견준다
-        const LONG slack = 3;                                 // 글꼴 렌더링 오차만큼은 같은 자리로
-        if (labs(now.left - obj->candAnchorRect.left) > slack ||
-            labs(now.top  - obj->candAnchorRect.top)  > slack)
+        if (CaretMove_ShouldCancel(CandidateUI_IsVisible(), obj->candAnchorValid != 0,
+                                   obj->candGen, obj->candGen, obj->candCtx.pic, pic,
+                                   obj->candAnchorRect.left, obj->candAnchorRect.top,
+                                   now.left, now.top, 3))
             CandidateUI_Cancel();                             // 캐럿이 옮겨졌다 → 후보창은 남의 자리
         return S_OK;
     }
     // 메모장 같은 최신 편집기는 고전 캐럿이 아예 없다(실측: hwndCaret=0). TSF 로 재 본다.
-    if (pic) RequestCaretMoveProbe(obj, pic);
+    if (pic) RequestCaretMoveProbe(obj, pic, obj->candGen);
     return S_OK;
 }
 static ITfTextLayoutSinkVtbl g_TLSVtbl = { TLS_QueryInterface, TLS_AddRef, TLS_Release, TLS_OnLayoutChange };
@@ -2511,6 +2550,8 @@ static HRESULT STDMETHODCALLTYPE TIP_Deactivate(ITfTextInputProcessor *pThis);  
 // Ex 를 구현하면 TSF 는 Activate 대신 ActivateEx 만 부른다(문서 명시) — 초기화는 이 한 함수로 모은다 (RFC-0013 A).
 static HRESULT TIP_ActivateCommon(ITfTextInputProcessor *pThis, ITfThreadMgr *ptim, TfClientId tid, DWORD dwFlags) {
     RubraKeyTextService *obj = IMPL_TO_OBJ(TIP, pThis);
+    obj->deactivated = FALSE;
+    obj->compSessionGen++;
     obj->activateFlags = dwFlags;
     RbkDiag("ACTIVATE flags=0x%08lX tid=%lu", (unsigned long)dwFlags, (unsigned long)GetCurrentThreadId());
     obj->threadMgr = ptim;
@@ -2586,6 +2627,8 @@ static HRESULT STDMETHODCALLTYPE TIP_Deactivate(ITfTextInputProcessor *pThis) {
     RbkComp_Release(obj);   // RFC-0010: 남은 인라인 조합 확정(텍스트 보존) + 참조/캐시 정리
     CompTarget_Clear(obj);        // W1-09 대상·보류가 쥔 문맥 참조를 놓는다
     RubraKey_PendingClear(obj);
+    obj->deactivated = TRUE;
+    obj->compSessionGen++;
     Fsm_Init(&obj->fsm);
     Chord_Init(&obj->chord);
     PreeditOverlay_Uninitialize();

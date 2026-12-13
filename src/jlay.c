@@ -160,7 +160,8 @@ static ChordLayout *ReadChordTable(Rd *r) {
         s->p1 = GetI32(r); s->p2 = GetI32(r); s->prof = GetI32(r);
         if (kind > MS_ENDWITH || s->mod < 0 || s->mod > 0xFF || s->prof < -1 || s->prof > CPROF_SCROLL) r->bad = true;
         if (kind == MS_KEY && (s->vk < 0 || s->vk > 255)) r->bad = true;
-        if (kind == MS_PTR && (s->vk < CA_PTR_MOVE || s->vk > CA_PTR_WHEEL)) r->bad = true;
+        if (kind == MS_PTR && (s->vk < CA_PTR_MOVE || s->vk > CA_PTR_WHEEL ||
+            !ChordLayout_ValidActionParams((ChordActionType)s->vk, s->p1, s->p2))) r->bad = true;
         if (kind == MS_WAIT && (s->p1 < 0 || s->p1 > CL_MACRO_MAX_MS)) r->bad = true;   // 기다림은 음수일 수 없고 한 번 실행의 상한 안이다
         s->textOff = (unsigned short)Get16(r);
         s->textLen = (unsigned short)Get16(r);
@@ -193,7 +194,8 @@ static ChordLayout *ReadChordTable(Rd *r) {
         e->holdOneshot = GetI32(r);   // 판 4 (Hold 의 원샷) — 판이 다르면 위에서 이미 거절된다
         if (e->isHold < 0 || e->isHold > 1 || e->holdOneshot < 0 || e->holdOneshot > 1 ||
             e->mod < 0 || e->mod > 0xFF || e->prof < -1 || e->prof > CPROF_SCROLL ||
-            (e->act == CA_KEY && (e->vk < 0 || e->vk > 255))) r->bad = true;
+            (e->act == CA_KEY && (e->vk < 0 || e->vk > 255)) ||
+            !ChordLayout_ValidActionParams(e->act, e->p1, e->p2)) r->bad = true;
     }
     // 참조 무결성: 매크로 단계·레이어 번호가 실제로 있는 것을 가리켜야 한다
     for (int i = 0; i < macros && !r->bad; i++)

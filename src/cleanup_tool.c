@@ -55,9 +55,21 @@ static void Log(const wchar_t *fmt, ...) {
     if (b > 0) WriteFile(f, u, (DWORD)b, &put, NULL);
     CloseHandle(f);
 }
+// 메시지 소유권·완료 통지 (RFC-0025 M3)
+static bool PostOwnedStatus(HWND wnd, UINT msg, wchar_t *owned) {
+    if (!owned) return false;
+    if (PostMessageW(wnd, msg, 0, (LPARAM)owned)) return true;
+    free(owned);
+    return false;
+}
+static bool NotifyDone(HWND wnd, int failed, int left) {
+    if (PostMessageW(wnd, WM_DONE, (WPARAM)failed, (LPARAM)left)) return true;
+    if (IsWindow(wnd)) { SendMessageW(wnd, WM_DONE, (WPARAM)failed, (LPARAM)left); return true; }
+    return false;
+}
+// 메시지 소유권 끝
 static void Status(const wchar_t *text) {   // from the worker: the window copies it
-    wchar_t *c = _wcsdup(text);
-    if (c) PostMessageW(g_wnd, WM_STATUS, 0, (LPARAM)c);
+    PostOwnedStatus(g_wnd, WM_STATUS, _wcsdup(text));
     Log(L"%ls", text);
 }
 
@@ -482,7 +494,7 @@ static DWORD WINAPI Worker(LPVOID arg) {
     int left = 0;
     for (int i = 0; i < g_count; i++) if (g_items[i].kind != K_UDATA && g_items[i].kind != K_PROC) left++;
     Log(L"done: %d failed, %d left, restart %d", failed, left, (int)(g_reboot || g_pending));
-    PostMessageW(g_wnd, WM_DONE, (WPARAM)failed, (LPARAM)left);
+    NotifyDone(g_wnd, failed, left);
     CoUninitialize();
     return 0;
 }

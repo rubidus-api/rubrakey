@@ -1366,11 +1366,17 @@ static void DoCommand(HWND hwnd, int id) {
             DestroyWindow(hwnd);
             break;
         case ID_BTN_APPLY:
-            // 트랜잭션 적용: 편집으로 떨어낸(삭제/교체) 레이아웃의 리소스를 해제한 뒤 채택
+            // 트랜잭션 적용: 실패 시 원본·파일 대기열·창 상태를 유지한다.
             if (g_pRealConfig) {
-                Config_ApplyEdited(g_pRealConfig, &g_TempConfig);   // 내부에서 g_configLock
+                if (!Config_ApplyEdited(g_pRealConfig, &g_TempConfig)) {
+                    MessageBoxW(hwnd,
+                        L"Out of memory - settings could not be applied.",
+                        L"Error", MB_OK | MB_ICONERROR);
+                    break;
+                }
                 EnterCriticalSection(&g_configLock);   // 스냅샷/저장도 입력 스레드와 직렬화
-                Config_CopyShallow(&g_LastSavedConfig, g_pRealConfig);
+                if (!Config_CopyShallow(&g_LastSavedConfig, g_pRealConfig))
+                    Config_ReleaseLayoutArray(&g_LastSavedConfig);   // 해제된 옛 자원을 가리키지 않게 비운다
                 // 사용자 설정 파일에 저장 → 다음 활성화/다른 프로세스·"옵션" 버튼에 반영.
                 wchar_t cfgPath[MAX_PATH];
                 bool saved = Config_UserPath(cfgPath, MAX_PATH) && Config_SaveToFile(g_pRealConfig, cfgPath, false);
@@ -1398,13 +1404,19 @@ static void DoCommand(HWND hwnd, int id) {
             Refresh(hwnd);
             MessageBoxW(hwnd, L"Reset to factory defaults.", L"Info", MB_OK);
             break;
-        case ID_BTN_REVERT:
+        case ID_BTN_REVERT: {
+            RubraKeyConfig restored = {0};
+            if (!Config_CopyShallow(&restored, &g_LastSavedConfig)) {
+                MessageBoxW(hwnd, L"Out of memory - could not revert settings.", L"Error", MB_OK | MB_ICONERROR);
+                break;
+            }
             DiscardPendingFileOps();   // B8
             Config_DiscardEdited(&g_TempConfig, g_pRealConfig);   // temp 고유 리소스 해제 후 복원
-            Config_CopyShallow(&g_TempConfig, &g_LastSavedConfig);
+            g_TempConfig = restored;
             Refresh(hwnd);
             MessageBoxW(hwnd, L"Reverted to last saved state.", L"Info", MB_OK);
             break;
+        }
     }
 }
 
@@ -1530,6 +1542,7 @@ static LRESULT CALLBACK SettingsWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPA
         case WM_DESTROY:
             // 적용 없이 닫힘(취소/X): live가 소유하지 않는 temp 리소스(예: import·reset 잔여) 정리
             if (g_pRealConfig) Config_DiscardEdited(&g_TempConfig, g_pRealConfig);
+            Config_ReleaseLayoutArray(&g_LastSavedConfig);
             DiscardPendingFileOps();   // B8: 적용 없이 닫혔으면 스테이징·적어 둔 복사를 버린다 (적용 뒤면 이미 비어 있다)
             if (g_hUiFont) { DeleteObject(g_hUiFont); g_hUiFont = NULL; }
             if (g_penCheck) { DeleteObject(g_penCheck); g_penCheck = NULL; }
@@ -1568,9 +1581,14 @@ static DWORD WINAPI SettingsThreadProc(LPVOID lpParam) {
     // 트랜잭션 버퍼 복사 (입력 스레드의 자판 전환/설정 적용과 직렬화)
     if (g_pRealConfig) {
         EnterCriticalSection(&g_configLock);
-        Config_CopyShallow(&g_TempConfig, g_pRealConfig);
-        Config_CopyShallow(&g_LastSavedConfig, g_pRealConfig);
+        bool copyOk = Config_CopyShallow(&g_TempConfig, g_pRealConfig) &&
+                      Config_CopyShallow(&g_LastSavedConfig, g_pRealConfig);
         LeaveCriticalSection(&g_configLock);
+        if (!copyOk) {
+            Config_ReleaseLayoutArray(&g_TempConfig);
+            Config_ReleaseLayoutArray(&g_LastSavedConfig);
+            return 0;
+        }
     }
     g_pendingAddCount = 0;          // B8: 새 창은 적어 둔 파일 작업 없이 시작
     g_stagedImport.count = 0;

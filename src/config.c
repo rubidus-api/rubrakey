@@ -197,8 +197,10 @@ static bool Config_Reserve(RubraKeyConfig *config, int need) {
 }
 
 bool Config_AppendLayout(RubraKeyConfig *config, const LayoutConfig *layout) {
+    if (!config || !layout) return false;
+    LayoutConfig item = *layout;   // Reserve 가 realloc 으로 기존 배열을 옮겨도 내부 참조가 안전
     if (!Config_Reserve(config, config->layoutCount + 1)) return false;
-    config->layouts[config->layoutCount++] = *layout;
+    config->layouts[config->layoutCount++] = item;
     return true;
 }
 
@@ -252,50 +254,79 @@ void Config_Free(RubraKeyConfig *cfg) {
     Config_ReleaseLayoutArray(cfg);
     LeaveCriticalSection(&g_configLock);
 }
-// 설정 적용: edited가 떨어낸(삭제/교체) live 레이아웃의 리소스만 해제한 뒤 edited를 채택.
-void Config_ApplyEdited(RubraKeyConfig *live, const RubraKeyConfig *edited) {
+// 설정 적용: 실패 원자적(prepare → commit). 준비 단계에서 새 배열을 만들고 살아남는
+// 지연 로드 본문을 병합한 뒤, 성공 시에만 live 를 교체하고 떨어낸 리소스만 해제한다.
+bool Config_ApplyEdited(RubraKeyConfig *live, const RubraKeyConfig *edited) {
+    if (!live || !edited) return false;
     EnterCriticalSection(&g_configLock);   // 입력 스레드의 현재-레이아웃 사용과 직렬화 → 플러그인 free 안전
+    if (live == edited) {
+        if (live->layoutCount > 0) {
+            bool any = false;
+            for (int i = 0; i < live->layoutCount; i++)
+                if (live->layouts[i].enabled) { any = true; break; }
+            if (!any) live->layouts[0].enabled = true;
+            if (live->currentLayoutIndex < 0 || live->currentLayoutIndex >= live->layoutCount ||
+                !live->layouts[live->currentLayoutIndex].enabled) {
+                for (int i = 0; i < live->layoutCount; i++)
+                    if (live->layouts[i].enabled) { live->currentLayoutIndex = i; break; }
+            }
+        }
+        LeaveCriticalSection(&g_configLock);
+        return true;
+    }
+
+    // 1. 준비 단계: live/edited 모두 아직 손대지 않는다.
+    LayoutConfig *arr = NULL;
+    if (edited->layoutCount > 0) {
+        arr = (LayoutConfig *)malloc((size_t)edited->layoutCount * sizeof(LayoutConfig));
+        if (!arr) {
+            LeaveCriticalSection(&g_configLock);
+            return false;
+        }
+        memcpy(arr, edited->layouts, (size_t)edited->layoutCount * sizeof(LayoutConfig));
+    }
+
+    // 설정 창이 열린 뒤에 본문을 읽은 자판(RFC-0020 F1): 두 객체가 모두 살아 있는 동안 새 배열에 직접 병합한다.
+    for (int i = 0; i < edited->layoutCount; i++) {
+        LayoutConfig *L = &arr[i];
+        if (!L->bodyDeferred || !L->name) continue;
+        for (int j = 0; j < live->layoutCount; j++) {
+            const LayoutConfig *src = &live->layouts[j];
+            if (src->name != L->name || !src->deferredPath || src->bodyDeferred) continue;
+            L->type = src->type;
+            L->kbdVariant = src->kbdVariant;
+            memcpy(L->charMap, src->charMap, sizeof L->charMap);
+            L->pHangulLayout = src->pHangulLayout;
+            L->pChordLayout = src->pChordLayout;
+            L->pSeqLayout = src->pSeqLayout;
+            L->bodyDeferred = false;
+            break;
+        }
+    }
+
+    // enabled 자판이 하나도 없으면 첫 자판을 켠다 — 회전이 영구히 먹통이 되는 0-enabled 상태 방어.
+    int curIdx = edited->currentLayoutIndex;
+    if (edited->layoutCount > 0) {
+        bool any = false;
+        for (int i = 0; i < edited->layoutCount; i++)
+            if (arr[i].enabled) { any = true; break; }
+        if (!any) arr[0].enabled = true;
+        if (curIdx < 0 || curIdx >= edited->layoutCount || !arr[curIdx].enabled) {
+            for (int i = 0; i < edited->layoutCount; i++)
+                if (arr[i].enabled) { curIdx = i; break; }
+        }
+    }
+
+    // 2. 확정 단계(실패 없음): 제거 대상 자원만 해제하고 live 교체.
     for (int i = 0; i < live->layoutCount; i++)
         if (!Config_HasLayout(edited, &live->layouts[i])) Layout_FreeResources(&live->layouts[i]);
-    // 설정 창이 열린 뒤에 본문을 읽은 자판(RFC-0020 F1): 편집본은 그 전에 뜬 사본이라 본문이 없다 — 이어받는다.
-    LayoutConfig *loaded = NULL; int nLoaded = 0;
-    for (int i = 0; i < live->layoutCount; i++)
-        if (live->layouts[i].deferredPath && !live->layouts[i].bodyDeferred && Config_HasLayout(edited, &live->layouts[i])) nLoaded++;
-    if (nLoaded && (loaded = (LayoutConfig *)malloc((size_t)nLoaded * sizeof(LayoutConfig))) != NULL) {
-        nLoaded = 0;
-        for (int i = 0; i < live->layoutCount; i++)
-            if (live->layouts[i].deferredPath && !live->layouts[i].bodyDeferred && Config_HasLayout(edited, &live->layouts[i]))
-                loaded[nLoaded++] = live->layouts[i];
-    } else nLoaded = 0;
-    if (!Config_CopyShallow(live, edited)) {   // 메모리가 없으면 옛 목록을 쓸 수 없다(자원을 이미 떼어 냈다) —
-        live->layoutCount = 0;                 //   빈 목록으로 두면 다음 로드가 기본값을 다시 채운다
-    }
-    for (int k = 0; k < nLoaded; k++)
-        for (int i = 0; i < live->layoutCount; i++) {
-            LayoutConfig *L = &live->layouts[i];
-            if (L->name != loaded[k].name || !L->bodyDeferred) continue;
-            L->type = loaded[k].type; L->kbdVariant = loaded[k].kbdVariant;
-            memcpy(L->charMap, loaded[k].charMap, sizeof L->charMap);
-            L->pHangulLayout = loaded[k].pHangulLayout; L->pChordLayout = loaded[k].pChordLayout; L->pSeqLayout = loaded[k].pSeqLayout;
-            L->bodyDeferred = false;
-        }
-    free(loaded);
-    // enabled 자판이 하나도 없으면 첫 자판을 켠다 — 회전이 영구히 먹통이 되는 0-enabled 상태 방어
-    // (삭제 경로 등으로 만들어질 수 있었음, RFC-0004 P0-3).
-    if (live->layoutCount > 0) {
-        bool any = false;
-        for (int i = 0; i < live->layoutCount; i++)
-            if (live->layouts[i].enabled) { any = true; break; }
-        if (!any) live->layouts[0].enabled = true;
-    }
-    // 현재 활성 자판이 꺼졌으면 켜진 첫 자판으로 이동 (꺼진 자판이 활성으로 남지 않도록)
-    if (live->layoutCount > 0 &&
-        (live->currentLayoutIndex < 0 || live->currentLayoutIndex >= live->layoutCount ||
-         !live->layouts[live->currentLayoutIndex].enabled)) {
-        for (int i = 0; i < live->layoutCount; i++)
-            if (live->layouts[i].enabled) { live->currentLayoutIndex = i; break; }
-    }
+    free(live->layouts);
+    *live = *edited;
+    live->layouts = arr;
+    live->layoutCap = edited->layoutCount;
+    live->currentLayoutIndex = curIdx;
     LeaveCriticalSection(&g_configLock);
+    return true;
 }
 // 설정 취소/폐기: live가 소유하지 않는(예: import로 새로 만든) edited 리소스만 해제.
 void Config_DiscardEdited(RubraKeyConfig *edited, const RubraKeyConfig *live) {

@@ -4,6 +4,7 @@
 #include "rbk_class.h"   // RFC-0008 W2-05
 #include "hanja_dict.h"   // HunumDict_Find — 후보 옆 훈음(뜻·음) 표시
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "ui_element.h"   // RFC-0012 Phase 3: 창을 띄우기 전 UIElementMgr 게이트
 #include "edit_session.h"   // RbkDiag (RBK_DIAG 빌드에서만 기록)
@@ -432,8 +433,7 @@ static LRESULT CALLBACK CandidateWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LP
         case WM_LBUTTONDOWN: {   // 마우스: 닫기=취소, ◀ ▶=쪽, 후보=선택 (키보드 없이도 탈출/선택 가능)
             POINT pt = { (short)LOWORD(lParam), (short)HIWORD(lParam) };
             if (PtInRect(&g_rcClose, pt)) {
-                if (g_onCancel) g_onCancel(g_ctx);
-                CandidateUI_Hide();
+                CandidateUI_Cancel();
                 return 0;
             }
             int totalPages = (g_count + g_perPage - 1) / g_perPage;
@@ -582,20 +582,16 @@ void CandidateUI_Hide(void) {
     RbkDiag("CAND hide tid=%lu owner-tid=%lu hwnd=%p", (unsigned long)GetCurrentThreadId(),
              (unsigned long)g_ownerTid, (void*)g_hwndCandi);
     OwnerThreadGuard("Hide");
-    UiElem_EndCandidate();   // 게이트 종료 (began 아니면 no-op) — EndUIElement 는 의무
-    RemoveKbHook();   // 표시 중에만 유지되는 키 라우팅 폴백 해제
-    CandUia_Release();   // 화면 읽기 도구용 제공자 (창이 사라진다)
-    if (g_hwndCandi) {
-        NotifyWinEvent(EVENT_OBJECT_IME_HIDE, g_hwndCandi, OBJID_CLIENT, CHILDID_SELF);   // 접근성 (W1-08)
-        g_inHide = true;
-        DestroyWindow(g_hwndCandi);   // WM_NCDESTROY 가 핸들을 비운다
-        g_inHide = false;
-        g_hwndCandi = NULL;
-    }
+    if (g_inHide) return;
+    g_inHide = true;
+    // 외부 콜백/창 파괴 중 재진입해도 새 세션 상태를 덮지 않도록 먼저 분리·초기화한다(C4).
     g_candidates = NULL;
     g_count = 0;
     g_active = false;
     g_ownDraw = true;
+    g_onSelect = NULL;
+    g_onCancel = NULL;
+    g_ctx = NULL;
     g_onKey = NULL;   // 병음 방식은 이 창과 함께 끝난다 — 다음 Show 앞에 다시 정한다
     g_onSegKey = NULL;
     g_digitsToInput = false;
@@ -604,12 +600,23 @@ void CandidateUI_Hide(void) {
     g_horizontal = false;
     g_hover = -1;
     g_tracking = false;
+    UiElem_EndCandidate();   // 게이트 종료 (began 아니면 no-op) — EndUIElement 는 의무
+    RemoveKbHook();   // 표시 중에만 유지되는 키 라우팅 폴백 해제
+    CandUia_Release();   // 화면 읽기 도구용 제공자 (창이 사라진다)
+    if (g_hwndCandi) {
+        NotifyWinEvent(EVENT_OBJECT_IME_HIDE, g_hwndCandi, OBJID_CLIENT, CHILDID_SELF);   // 접근성 (W1-08)
+        DestroyWindow(g_hwndCandi);   // WM_NCDESTROY 가 핸들을 비운다
+        g_hwndCandi = NULL;
+    }
+    g_inHide = false;
 }
 
 void CandidateUI_Cancel(void) {
     if (!g_active) return;
-    if (g_onCancel) g_onCancel(g_ctx);   // 컨텍스트 정리(pic Release)를 콜백이 수행
+    CandidateCancelCallback cb = g_onCancel;
+    void *ctx = g_ctx;
     CandidateUI_Hide();
+    if (cb) cb(ctx);   // 창·훅 정리 후 컨텍스트 정리(pic Release)를 콜백이 수행
 }
 
 bool CandidateUI_IsVisible(void) {
@@ -630,12 +637,26 @@ static int PageItemCount(void) {
 static void SelectIndex(int realIdx) {
     if (realIdx >= 0 && realIdx < g_count) {
         // 창을 먼저 닫고 콜백을 부른다 — 콜백이 곧바로 새 후보창을 열 수 있게(순차 입력의 이어 변환:
-        //   앞부분을 고르면 나머지 읽기의 후보를 다시 띄운다). 콜백이 쓰는 것(문자열·문맥·교체 길이)은 미리 잡아 둔다.
+        //   앞부분을 고르면 나머지 읽기의 후보를 다시 띄운다). 빌린 문자열은 Hide 전에 복사해 둔다(C4).
         void (*cb)(int, const wchar_t *, void *) = g_onSelect;
         void *ctx = g_ctx;
-        const wchar_t *str = g_candidates[realIdx];
+        const wchar_t *src = g_candidates ? g_candidates[realIdx] : NULL;
+        wchar_t copyBuf[256];
+        wchar_t *heapCopy = NULL;
+        const wchar_t *str = L"";
+        if (src) {
+            size_t len = wcslen(src);
+            if (len < 256) {
+                wmemcpy(copyBuf, src, len + 1);
+                str = copyBuf;
+            } else {
+                heapCopy = (wchar_t *)malloc((len + 1) * sizeof(wchar_t));
+                if (heapCopy) { wmemcpy(heapCopy, src, len + 1); str = heapCopy; }
+            }
+        }
         CandidateUI_Hide();
         if (cb) cb(realIdx, str, ctx);
+        free(heapCopy);
     }
 }
 
@@ -701,8 +722,7 @@ bool CandidateUI_HandleKey(UINT vKey) {
     }
 
     if (vKey == VK_ESCAPE) {
-        if (g_onCancel) g_onCancel(g_ctx);
-        CandidateUI_Hide();
+        CandidateUI_Cancel();
         return true;
     }
 

@@ -12,6 +12,7 @@
 #include "chord.h"
 #include "chord_layout.h"
 #include "seq_layout.h"
+#include "commit_txn.h"
 
 // RubraKey IME CLSID: {07D81FE7-7279-47F6-B788-FD056EDDF254}
 DEFINE_GUID(CLSID_RubraKeyIME, 
@@ -51,6 +52,8 @@ typedef struct {
 // preserved key 등록 항목 (RFC-0013 C — preserved.c)
 #define RBK_PRESERVED_MAX 32   // 기능 4종 × 단축키 최대 8
 typedef struct { GUID guid; int fn; TF_PRESERVEDKEY key; } RbkPreservedEntry;
+
+typedef struct RbkSeqUiState RbkSeqUiState;
 
 // Text Service Instance Struct
 
@@ -93,6 +96,7 @@ typedef struct RubraKeyTextService {
     // (light dismiss, B10). 후보창이 없으면 뜻이 없다.
     RECT candAnchorRect;
     BOOL candAnchorValid;
+    unsigned candGen;              // 후보창 표시 세대 (C3: 늦은 캐럿 probe 걸러냄)
     BOOL lastCaretValid;
     // CUAS 낡은 좌표 보정용: 직전에 칩을 그린 '원시' rect. CUAS는 비동기 삽입 때문에
     // GetTextExt/캐럿이 한 키 늦게 전진한다 — 커밋이 있었는데 rect가 그대로면 낡은 것.
@@ -124,9 +128,10 @@ typedef struct RubraKeyTextService {
     ITfCompartment *cpConvMode;    // GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION
     DWORD cpCookie;                // OPENCLOSE advise 쿠키
     DWORD cpCookieConv;            // INPUTMODE_CONVERSION advise 쿠키 (한/A 표시기는 이쪽을 바꿀 수 있다)
-    wchar_t cpPendingCommit;       // 확정 못 한 음절(0=없음) — 그 대상으로 돌아와 키를 칠 때 한 번 재시도 (RFC-0008 W1-09)
-    HWND cpPendingHwnd;            // 보류 대상 EDIT 창 (없으면 NULL)
-    ITfContext *cpPendingCtx;      // 보류 대상 문맥 (AddRef 보유; NULL = 아무 문맥)
+    CommitPending cpPending;       // 확정 못 한 문자열과 대상·세대 (RFC-0025 T1)
+    unsigned compSessionGen;       // 활성화/비활성화 세대 (오래된 비동기 완료·보류 차단)
+    unsigned commitOpSeq;
+    BOOL  deactivated;
     long  cpLastOpen, cpLastConv;  // 마지막으로 발행/수용한 값 (-1 = 아직 없음). 같으면 안 쓴다.
     BOOL  cpSelfWrite;             // 우리가 쓰는 중 — OnChange 메아리 무시
     BOOL  ctxKeyboardDisabled;     // 포커스 문맥의 KEYBOARD_DISABLED (앱이 입력기를 껐다) 캐시
@@ -172,6 +177,7 @@ typedef struct RubraKeyTextService {
         bool active;
         int x, y, caretTop;
     } uiCode;
+    RbkSeqUiState *seqUi;        // 순차 후보/문절 편집 UI 버퍼 (서비스별 지연 할당, C2)
 } RubraKeyTextService;
 
 #include <stddef.h>

@@ -2,8 +2,8 @@
 #include "rubrakey.h"
 
 typedef struct {
-    wchar_t committed[128];
-    wchar_t composing[128];
+    wchar_t committed[RBK_COMMIT_CAP];
+    wchar_t composing[RBK_COMMIT_CAP];
 } EditSessionData;
 
 HRESULT RequestEditSession(RubraKeyTextService *pService, ITfContext *pContext, FsmResult fsmRes);
@@ -11,6 +11,9 @@ HRESULT RequestEditSessionData(RubraKeyTextService *pService, ITfContext *pConte
 // 플래그 지정판. 키 이벤트 밖(compartment 통지 등)에서는 TF_ES_SYNC 가 거부될 수 있으므로
 // TF_ES_ASYNCDONTCARE | TF_ES_READWRITE 로 부른다(MS SampleIME 의 _TerminateComposition 패턴).
 HRESULT RequestEditSessionDataEx(RubraKeyTextService *pService, ITfContext *pContext, const EditSessionData *data, DWORD esFlags);
+CommitOutcome RequestCommitSessionAsync(RubraKeyTextService *pService, ITfContext *pContext,
+                                          const wchar_t *text, unsigned targetGen, unsigned opId,
+                                          CommitCompleteFn onComplete);
 // 커서 앞 최대 maxLen 글자를 읽는다. ※ outBuf 용량은 최소 maxLen+1 (널 종단 기록).
 HRESULT RequestReadSessionString(RubraKeyTextService *pService, ITfContext *pContext, wchar_t *outBuf, int maxLen);
 HRESULT RequestReplaceSessionString(RubraKeyTextService *pService, ITfContext *pContext, int replaceLen, const wchar_t *replacement);
@@ -22,7 +25,7 @@ HRESULT RequestReadSelectionString(RubraKeyTextService *pService, ITfContext *pC
 // 캐럿 자리만 다시 재서, 후보창을 띄울 때의 자리와 다르면 후보창을 닫는다 (light dismiss, B10).
 //   메모장 같은 최신 편집기는 고전 캐럿(GetGUIThreadInfo)이 아예 없어 TSF 로만 잴 수 있다.
 //   문서 배치 싱크 안에서 부르므로 **비동기 읽기 전용** 세션이다.
-HRESULT RequestCaretMoveProbe(RubraKeyTextService *pService, ITfContext *pContext);
+HRESULT RequestCaretMoveProbe(RubraKeyTextService *pService, ITfContext *pContext, unsigned candGen);
 // 지금 캐럿 자리를 TSF 로 재어 svc->lastCaretRect 에 둔다(동기 읽기 세션, 키 싱크 안에서). 재었으면 true (B16).
 bool RequestCaretRect(RubraKeyTextService *pService, ITfContext *pContext);
 // 포커스가 EDIT 계열이면 그 HWND, 아니면 NULL. 삽입/교체 시점에 한 번 얻어 이후 EM_* 조작에
@@ -49,4 +52,4 @@ void UiGuard_CrossThread(const char *what, unsigned long owner, unsigned long me
 // 지금 **우리 편집 세션 안**인가. 문서 편집 싱크(OnEndEdit)가 "이 변화는 우리가 낸 것"을
 // 가려내는 데 쓴다 — 후보창을 우리 확정 때문에 닫으면 안 된다 (light dismiss, B10).
 bool RubraKey_InOurEdit(void);
-extern long g_ourEditDepth;   // 우리 편집 세션 깊이 (edit_session.c 소유, 인라인 조합도 올린다)
+extern _Thread_local long g_ourEditDepth;   // 우리 편집 세션 깊이 (스레드별 격리, 인라인 조합도 올린다)

@@ -1,6 +1,9 @@
 #include "edit_session.h"
+_Static_assert(sizeof(((EditSessionData *)0)->committed) == RBK_COMMIT_CAP * sizeof(wchar_t),
+               "EditSessionData.committed must match RBK_COMMIT_CAP");
 #include "candidate_ui.h"
-#include <richedit.h>   // EM_EXGETSEL/EM_GETSELTEXT/CHARRANGE (선택 읽기 RichEdit 폴백)
+#include <richedit.h>   // EM_EXGETSEL/EM_GETTEXTRANGE/CHARRANGE/TEXTRANGEW (선택 읽기 RichEdit 폴백)
+#include <limits.h>
 #include <string.h>
 #include <wctype.h>     // towlower (포커스 컨트롤 클래스명 판정)
 #include "edit_verdict.h"   // EM_REPLACESEL 전후 선택 비교 판정 (B1)
@@ -31,6 +34,10 @@ typedef struct RubraKeyEditSession {
     RubraKeyTextService *pService;
     ITfContext *pContext;
     EditSessionData data;
+    CommitSessionCore core;
+    bool useCore;
+    bool ran;
+    HRESULT hrExec;
 } RubraKeyEditSession;
 
 static HRESULT STDMETHODCALLTYPE ES_QueryInterface(ITfEditSession *pThis, REFIID riid, void **ppvObject) {
@@ -52,6 +59,7 @@ static ULONG STDMETHODCALLTYPE ES_Release(ITfEditSession *pThis) {
     RubraKeyEditSession *es = (RubraKeyEditSession*)pThis;
     ULONG res = InterlockedDecrement(&es->refCount);
     if (res == 0) {
+        if (es->useCore) CommitSession_OnRelease(&es->core);
         es->pService->lpVtblTIP->Release((ITfTextInputProcessor*)es->pService);
         es->pContext->lpVtbl->Release(es->pContext);
         HeapFree(GetProcessHeap(), 0, es);
@@ -100,13 +108,15 @@ static void CaptureCaretRect(RubraKeyTextService *svc, ITfContext *ctx, TfEditCo
 //   플로팅 오버레이(RFC-0002)가 캐럿 위치에 표시한다(캡처한 캐럿 rect 사용).
 //   삽입(InsertTextAtSelection)은 네이티브·CUAS 모든 앱에서 동작하고, range 편집(제자리 교체)은
 //   CUAS EDIT 컨트롤에서 안 되므로(누적 버그) 문서 인라인 미리보기는 하지 않는다.
-// 우리 편집 세션 깊이 (동기 세션이므로 스택 깊이로 충분하다)
-long g_ourEditDepth = 0;
+// 우리 편집 세션 깊이 (스레드별 격리 — 다중 STA 동시 실행 간섭 방지, RFC-0025 C2)
+_Thread_local long g_ourEditDepth = 0;
 bool RubraKey_InOurEdit(void) { return g_ourEditDepth > 0; }
 static HRESULT ES_DoEditSession_Inner(ITfEditSession *pThis, TfEditCookie ec) {
     RubraKeyEditSession *es = (RubraKeyEditSession*)pThis;
+    if (es->useCore && es->core.ran) return (HRESULT)es->core.hrExec;
     ITfContext *ctx = es->pContext;
-    int cLen = (int)wcslen(es->data.committed);
+    const wchar_t *txt = es->useCore ? es->core.text : es->data.committed;
+    int cLen = (int)wcslen(txt);
     HRESULT hrOut = S_OK;   // 삽입 실패를 hrSession으로 전파 (RFC-0004 P2-2: S_OK로 삼키지 않음)
 
     if (cLen > 0) {
@@ -114,8 +124,8 @@ static HRESULT ES_DoEditSession_Inner(ITfEditSession *pThis, TfEditCookie ec) {
         hrOut = ctx->lpVtbl->QueryInterface(ctx, &IID_ITfInsertAtSelection, (void**)&pIns);
         if (SUCCEEDED(hrOut)) {
             ITfRange *r = NULL;
-            HRESULT hrIns = pIns->lpVtbl->InsertTextAtSelection(pIns, ec, 0, es->data.committed, cLen, &r);
-            RbkDiag("INSERT U+%04X len=%d hr=0x%08lX r=%p", (unsigned)es->data.committed[0], cLen, (unsigned long)hrIns, (void*)r);
+            HRESULT hrIns = pIns->lpVtbl->InsertTextAtSelection(pIns, ec, 0, txt, cLen, &r);
+            RbkDiag("INSERT U+%04X len=%d hr=0x%08lX r=%p", (unsigned)txt[0], cLen, (unsigned long)hrIns, (void*)r);
             if (SUCCEEDED(hrIns) && r) {
                 MoveCaretToEnd(ctx, ec, r);   // 커서를 삽입 글자 뒤로 (역순 방지)
                 r->lpVtbl->Release(r);
@@ -123,6 +133,14 @@ static HRESULT ES_DoEditSession_Inner(ITfEditSession *pThis, TfEditCookie ec) {
             if (FAILED(hrIns)) hrOut = hrIns;
             pIns->lpVtbl->Release(pIns);
         }
+    }
+    if (es->useCore) {
+        hrOut = (HRESULT)CommitSession_OnDoEdit(&es->core, SUCCEEDED(hrOut), (long)hrOut);
+        es->ran = es->core.ran;
+        es->hrExec = hrOut;
+    } else {
+        es->ran = true;
+        es->hrExec = hrOut;
     }
     CaptureCaretRect(es->pService, ctx, ec);   // 삽입 '후' 캐럿 = 조합 미리보기가 뜰 자리
     return hrOut;
@@ -162,11 +180,41 @@ HRESULT RequestEditSessionDataEx(RubraKeyTextService *pService, ITfContext *pCon
     // 동기(TF_ES_SYNC) — NavilIME도 동기를 쓰며 AkelPad에서 정상 동작한다. (async는 무효였음)
     HRESULT hrSession = S_OK;
     HRESULT hr = pContext->lpVtbl->RequestEditSession(pContext, pService->clientId, (ITfEditSession*)es, esFlags, &hrSession);
+    bool ran = es->ran;
+    HRESULT hrExec = es->hrExec;
 
     es->lpVtbl->Release((ITfEditSession*)es);   // 비동기면 TSF 가 자기 참조로 수명을 쥔다(힙 객체+참조계수)
-    // 바깥 hr(요청 접수)만 반환하면 DoEditSession 내부 실패가 숨는다 → 세션 hr까지 전파 (RFC-0004 P2-2)
-    // 비동기 요청은 hrSession 이 의미 없다(아직 안 돌았다) → 요청 hr 만.
+    // TF_ES_ASYNCDONTCARE 도 동기로 돌 수 있다 — 실제 실행된 세션의 내부 오류를 삼키지 않는다(T1).
+    if (ran) return FAILED(hrExec) ? hrExec : (FAILED(hr) ? hr : S_OK);
     return (esFlags & TF_ES_SYNC) ? (FAILED(hr) ? hr : hrSession) : hr;
+}
+
+CommitOutcome RequestCommitSessionAsync(RubraKeyTextService *pService, ITfContext *pContext,
+                                          const wchar_t *text, unsigned targetGen, unsigned opId,
+                                          CommitCompleteFn onComplete) {
+    if (!pService || !pContext || !text || !text[0]) return COMMIT_REJECTED;
+    RubraKeyEditSession *es = (RubraKeyEditSession*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(RubraKeyEditSession));
+    if (!es) return COMMIT_EXEC_FAILED;
+
+    es->lpVtbl = &EditSessionVtbl;
+    es->refCount = 1;
+    es->pService = pService;
+    es->pContext = pContext;
+    es->useCore = true;
+    CommitSession_Init(&es->core, text, targetGen, opId, onComplete, pService, pContext);
+    wcsncpy(es->data.committed, es->core.text, RBK_COMMIT_CAP - 1);
+    es->data.committed[RBK_COMMIT_CAP - 1] = L'\0';
+
+    pService->lpVtblTIP->AddRef((ITfTextInputProcessor*)pService);
+    pContext->lpVtbl->AddRef(pContext);
+
+    pService->lastCaretValid = FALSE;
+    HRESULT hrSession = S_OK;
+    HRESULT hr = pContext->lpVtbl->RequestEditSession(pContext, pService->clientId, (ITfEditSession*)es,
+                                                      TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &hrSession);
+    CommitOutcome out = CommitSession_OnRequestReturn(&es->core, FAILED(hr), hr == TF_S_ASYNC, (long)hrSession);
+    es->lpVtbl->Release((ITfEditSession*)es);
+    return out;
 }
 
 HRESULT RequestEditSession(RubraKeyTextService *pService, ITfContext *pContext, FsmResult fsmRes) {
@@ -415,12 +463,13 @@ static bool ReadSelViaRichEdit(HWND h, wchar_t *outBuf, int maxLen) {
     CHARRANGE cr; cr.cpMin = -2; cr.cpMax = -2;   // 미응답 감지용 초기값
     SendMessageW(h, EM_EXGETSEL, 0, (LPARAM)&cr);
     if (cr.cpMin < 0 || cr.cpMax <= cr.cpMin) return false;
-    if (cr.cpMax - cr.cpMin > maxLen) return false;   // 사전 조회 상한 초과
-    // EM_GETSELTEXT는 버퍼 크기 인자가 없는 고전 API — 선택 길이를 위에서 상한(≤maxLen≤16)
-    // 검증했고, CRLF 확장 등 여유를 위해 넉넉한 지역 버퍼에 받은 뒤 길이를 재검증한다.
-    wchar_t buf[256]; buf[0] = L'\0';
-    LRESULT n = SendMessageW(h, EM_GETSELTEXT, 0, (LPARAM)buf);
-    if (n <= 0 || n > maxLen) return false;
+    LONG selChars = cr.cpMax - cr.cpMin;
+    if (selChars > maxLen || selChars >= 255) return false;   // 사전 조회 상한 초과
+    // EM_GETTEXTRANGE 는 검사한 고정 범위 [cpMin, cpMax) 만 복사한다 — 조회와 복사 사이 선택 변경에도 버퍼를 넘지 않는다.
+    wchar_t buf[256]; memset(buf, 0, sizeof buf);
+    TEXTRANGEW tr; tr.chrg = cr; tr.lpstrText = buf;
+    LRESULT n = SendMessageW(h, EM_GETTEXTRANGE, 0, (LPARAM)&tr);
+    if (n <= 0 || n > maxLen || n > selChars || n >= 256) return false;
     buf[n] = L'\0';
     wmemcpy(outBuf, buf, (size_t)n + 1);
     return true;
@@ -433,23 +482,34 @@ static bool ReadSelViaRichEdit(HWND h, wchar_t *outBuf, int maxLen) {
 #define RBK_SCI_GETSELECTIONSTART  2143
 #define RBK_SCI_GETSELECTIONEND    2145
 #define RBK_SCI_GETSELTEXT         2161
-static bool ReadSelViaScintilla(HWND h, wchar_t *outBuf, int maxLen) {
+#define RBK_SCI_GETTEXTRANGE       2162
+#define RBK_SCI_GETSELECTIONMODE   2423
+#define RBK_SCI_GETSELECTIONS      2570
+typedef struct { LONG cpMin; LONG cpMax; char *lpstrText; } RbkSciTextRange;
+
+// 반환: 1=읽기 성공, 0=Scintilla 창 아님, -1=Scintilla 창이나 읽기 불가(RichEdit/EDIT 재해석 금지).
+static int ReadSelViaScintilla(HWND h, wchar_t *outBuf, int maxLen) {
     wchar_t cls[16];
-    if (GetClassNameW(h, cls, 16) <= 0 || _wcsicmp(cls, L"Scintilla") != 0) return false;
+    if (GetClassNameW(h, cls, 16) <= 0 || _wcsicmp(cls, L"Scintilla") != 0) return 0;
+    if (SendMessageW(h, RBK_SCI_GETSELECTIONS, 0, 0) != 1) return -1;
+    if (SendMessageW(h, RBK_SCI_GETSELECTIONMODE, 0, 0) != 0) return -1;   // SC_SEL_STREAM 단일 연속 선택만 허용
     LRESULT s = SendMessageW(h, RBK_SCI_GETSELECTIONSTART, 0, 0);
     LRESULT e = SendMessageW(h, RBK_SCI_GETSELECTIONEND, 0, 0);
     char buf[16 * 4 + 8];                                // 사전 조회 상한 16자 × UTF-8 최대 4바이트
-    if (s < 0 || e <= s || e - s >= (LRESULT)sizeof buf) return false;
+    if (s < 0 || e <= s || e > LONG_MAX || (e - s) >= (LRESULT)sizeof buf) return -1;
+    LRESULT selLen = SendMessageW(h, RBK_SCI_GETSELTEXT, 0, 0);   // NULL lpstrText 로 필요 바이트만 질의
+    if (selLen < (e - s) || selLen > (e - s) + 1 || selLen >= (LRESULT)sizeof buf) return -1;
     memset(buf, 0, sizeof buf);
-    SendMessageW(h, RBK_SCI_GETSELTEXT, 0, (LPARAM)buf); // 선택 바이트 + NUL (버퍼는 선택+1 이상)
+    RbkSciTextRange tr = { (LONG)s, (LONG)e, buf };
+    LRESULT got = SendMessageW(h, RBK_SCI_GETTEXTRANGE, 0, (LPARAM)&tr);
     int bytes = (int)strnlen(buf, sizeof buf - 1);
-    if (bytes <= 0 || bytes != (int)(e - s)) return false; // 다중 선택·응답 불일치는 건드리지 않는다
+    if (got != (e - s) || bytes <= 0 || bytes != (int)(e - s)) return -1;
     UINT cp = (UINT)SendMessageW(h, RBK_SCI_GETCODEPAGE, 0, 0);
     if (cp == 0) cp = CP_ACP;
     int n = MultiByteToWideChar(cp, MB_ERR_INVALID_CHARS, buf, bytes, outBuf, maxLen);
-    if (n <= 0 || n > maxLen) { outBuf[0] = L'\0'; return false; }
+    if (n <= 0 || n > maxLen) { outBuf[0] = L'\0'; return -1; }
     outBuf[n] = L'\0';
-    return true;
+    return 1;
 }
 
 // 컨트롤 h의 현재 선택 텍스트 읽기: ① Scintilla ② RichEdit 정확 경로 ③ 플레인 EDIT(EM_GETSEL=문자 단위)
@@ -458,7 +518,8 @@ static bool ReadSelViaScintilla(HWND h, wchar_t *outBuf, int maxLen) {
 static bool ReadSelFromCtl(HWND h, wchar_t *outBuf, int maxLen) {
     outBuf[0] = L'\0';
     if (!OwnThreadWindow(h)) return false;
-    if (ReadSelViaScintilla(h, outBuf, maxLen)) return true;
+    int sci = ReadSelViaScintilla(h, outBuf, maxLen);
+    if (sci != 0) return sci > 0;   // Scintilla 실패 시 RichEdit/EDIT 로 재해석하지 않는다
     if (ReadSelViaRichEdit(h, outBuf, maxLen)) return true;
     DWORD s = 0, e = 0;
     SendMessageW(h, EM_GETSEL, (WPARAM)&s, (LPARAM)&e);
@@ -636,6 +697,7 @@ typedef struct {
     LONG refCount;
     RubraKeyTextService *pService;
     ITfContext *pContext;
+    unsigned candGen;
 } CaretProbeSession;
 
 static HRESULT STDMETHODCALLTYPE CP_QueryInterface(ITfEditSession *pThis, REFIID riid, void **ppv) {
@@ -663,6 +725,8 @@ static HRESULT STDMETHODCALLTYPE CP_DoEditSession(ITfEditSession *pThis, TfEditC
     CaretProbeSession *es = (CaretProbeSession*)pThis;
     RubraKeyTextService *svc = es->pService;
     if (!CandidateUI_IsVisible() || !svc->candAnchorValid) return S_OK;
+    if (es->candGen != svc->candGen) return S_OK;
+    if (svc->candCtx.pic && svc->candCtx.pic != es->pContext) return S_OK;
     TF_SELECTION sel; ULONG fetched = 0;
     if (FAILED(es->pContext->lpVtbl->GetSelection(es->pContext, ec, TF_DEFAULT_SELECTION, 1, &sel, &fetched)) || fetched == 0)
         return S_OK;
@@ -672,9 +736,10 @@ static HRESULT STDMETHODCALLTYPE CP_DoEditSession(ITfEditSession *pThis, TfEditC
     if (SUCCEEDED(es->pContext->lpVtbl->GetActiveView(es->pContext, &pView)) && pView) {
         if (SUCCEEDED(pView->lpVtbl->GetTextExt(pView, ec, sel.range, &rc, &clipped))
             && (rc.bottom - rc.top) > 0) {
-            const LONG slack = 3;   // 글꼴 렌더링 오차만큼은 같은 자리로 본다
-            moved = labs(rc.left - svc->candAnchorRect.left) > slack ||
-                    labs(rc.top  - svc->candAnchorRect.top)  > slack;
+            moved = CaretMove_ShouldCancel(CandidateUI_IsVisible(), svc->candAnchorValid != 0,
+                                           svc->candGen, es->candGen, svc->candCtx.pic, es->pContext,
+                                           svc->candAnchorRect.left, svc->candAnchorRect.top,
+                                           rc.left, rc.top, 3);
         }
         pView->lpVtbl->Release(pView);
     }
@@ -684,7 +749,7 @@ static HRESULT STDMETHODCALLTYPE CP_DoEditSession(ITfEditSession *pThis, TfEditC
 }
 static ITfEditSessionVtbl CaretProbeVtbl = { CP_QueryInterface, CP_AddRef, CP_Release, CP_DoEditSession };
 
-HRESULT RequestCaretMoveProbe(RubraKeyTextService *pService, ITfContext *pContext) {
+HRESULT RequestCaretMoveProbe(RubraKeyTextService *pService, ITfContext *pContext, unsigned candGen) {
     if (!pService || !pContext) return E_INVALIDARG;
     CaretProbeSession *es = (CaretProbeSession*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof *es);
     if (!es) return E_OUTOFMEMORY;
@@ -692,6 +757,7 @@ HRESULT RequestCaretMoveProbe(RubraKeyTextService *pService, ITfContext *pContex
     es->refCount = 1;
     es->pService = pService;
     es->pContext = pContext;
+    es->candGen = candGen;
     pService->lpVtblTIP->AddRef((ITfTextInputProcessor*)pService);
     pContext->lpVtbl->AddRef(pContext);
     HRESULT hrSession = S_OK;

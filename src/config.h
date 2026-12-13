@@ -190,7 +190,7 @@ void Config_DecodeLayoutName(wchar_t *s);   // 제자리 역변환
 
 // 리소스 소유권 (플러그인 DLL/컨텍스트, heap name). live config만 소유 — 자세히는 config.c 참조.
 void Config_Free(RubraKeyConfig *cfg);                                       // live 파괴 시 전체 해제
-void Config_ApplyEdited(RubraKeyConfig *live, const RubraKeyConfig *edited); // 설정 적용(떨어낸 것 해제 후 채택)
+bool Config_ApplyEdited(RubraKeyConfig *live, const RubraKeyConfig *edited); // 설정 적용(실패 시 live 불변, 떨어낸 것 해제 후 채택)
 void Config_DiscardEdited(RubraKeyConfig *edited, const RubraKeyConfig *live);// 설정 취소(비-live 리소스만 해제)
 // 자판 목록 배열 (D3): 덧붙이기, 배열까지 복제하는 복사(자판 자원은 공유 — 소유 원칙은 그대로), 배열만 해제.
 bool Config_AppendLayout(RubraKeyConfig *config, const LayoutConfig *layout);

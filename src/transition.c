@@ -18,6 +18,13 @@ int Trans_PendingMatches(const void *pend_hwnd, const void *pend_ctx,
     return 1;
 }
 
+int Trans_PendingMatchesGen(const void *pend_hwnd, const void *pend_ctx, unsigned pend_gen,
+                            const void *focus_edit_hwnd, const void *cur_ctx, unsigned cur_gen) {
+    if (pend_gen != cur_gen) return 0;
+    if (!pend_hwnd && !pend_ctx) return 0;
+    return Trans_PendingMatches(pend_hwnd, pend_ctx, focus_edit_hwnd, cur_ctx);
+}
+
 TransResendRoute Trans_ResendRoute(int target_known, int target_alive, int target_is_edit, int focus_is_target) {
     if (!target_known) return TRANS_RESEND_SENDINPUT;   // 예전 동작 (대상 정보 없음)
     if (!target_alive) return TRANS_RESEND_DROP;
