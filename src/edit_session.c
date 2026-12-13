@@ -481,13 +481,13 @@ static bool ReadSelViaRichEdit(HWND h, wchar_t *outBuf, int maxLen) {
 #define RBK_SCI_GETCODEPAGE        2137
 #define RBK_SCI_GETSELECTIONSTART  2143
 #define RBK_SCI_GETSELECTIONEND    2145
-#define RBK_SCI_GETSELTEXT         2161
-#define RBK_SCI_GETTEXTRANGE       2162
+#define RBK_SCI_GETCHARAT          2007
 #define RBK_SCI_GETSELECTIONMODE   2423
 #define RBK_SCI_GETSELECTIONS      2570
-typedef struct { LONG cpMin; LONG cpMax; char *lpstrText; } RbkSciTextRange;
 
 // 반환: 1=읽기 성공, 0=Scintilla 창 아님, -1=Scintilla 창이나 읽기 불가(RichEdit/EDIT 재해석 금지).
+//   Notepad++ 64비트는 Sci_PositionCR 이 64비트(intptr_t)라 SCI_GETTEXTRANGE 구조체 레이아웃이
+//   상류 Scintilla(LONG)와 다르다(0xc0000005 크래시). SCI_GETCHARAT 는 정수 오프셋만 받으므로 ABI 안전.
 static int ReadSelViaScintilla(HWND h, wchar_t *outBuf, int maxLen) {
     wchar_t cls[16];
     if (GetClassNameW(h, cls, 16) <= 0 || _wcsicmp(cls, L"Scintilla") != 0) return 0;
@@ -496,14 +496,18 @@ static int ReadSelViaScintilla(HWND h, wchar_t *outBuf, int maxLen) {
     LRESULT s = SendMessageW(h, RBK_SCI_GETSELECTIONSTART, 0, 0);
     LRESULT e = SendMessageW(h, RBK_SCI_GETSELECTIONEND, 0, 0);
     char buf[16 * 4 + 8];                                // 사전 조회 상한 16자 × UTF-8 최대 4바이트
-    if (s < 0 || e <= s || e > LONG_MAX || (e - s) >= (LRESULT)sizeof buf) return -1;
-    LRESULT selLen = SendMessageW(h, RBK_SCI_GETSELTEXT, 0, 0);   // NULL lpstrText 로 필요 바이트만 질의
-    if (selLen < (e - s) || selLen > (e - s) + 1 || selLen >= (LRESULT)sizeof buf) return -1;
-    memset(buf, 0, sizeof buf);
-    RbkSciTextRange tr = { (LONG)s, (LONG)e, buf };
-    LRESULT got = SendMessageW(h, RBK_SCI_GETTEXTRANGE, 0, (LPARAM)&tr);
-    int bytes = (int)strnlen(buf, sizeof buf - 1);
-    if (got != (e - s) || bytes <= 0 || bytes != (int)(e - s)) return -1;
+    if (s < 0 || e <= s || (e - s) >= (LRESULT)sizeof buf) return -1;
+    int bytes = (int)(e - s);
+    for (int i = 0; i < bytes; i++) {
+        unsigned char b = (unsigned char)(SendMessageW(h, RBK_SCI_GETCHARAT, (WPARAM)(s + i), 0) & 0xFF);
+        if (b == 0) return -1;
+        buf[i] = (char)b;
+    }
+    buf[bytes] = '\0';
+    if (SendMessageW(h, RBK_SCI_GETSELECTIONS, 0, 0) != 1
+        || SendMessageW(h, RBK_SCI_GETSELECTIONSTART, 0, 0) != s
+        || SendMessageW(h, RBK_SCI_GETSELECTIONEND, 0, 0) != e)
+        return -1;
     UINT cp = (UINT)SendMessageW(h, RBK_SCI_GETCODEPAGE, 0, 0);
     if (cp == 0) cp = CP_ACP;
     int n = MultiByteToWideChar(cp, MB_ERR_INVALID_CHARS, buf, bytes, outBuf, maxLen);

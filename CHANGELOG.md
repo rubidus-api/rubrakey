@@ -8,6 +8,13 @@ Releases before 1.0.0 carried the name **Jamotong** (자모통, `jamotong.dll` /
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-13
+
+### Fixed
+- **COM CLSID registration mismatch (`src/dllmain.c`)**: updated `c_szInfoKeyPrefix` from the legacy Jamotong CLSID to RubraKey's own CLSID (`{07D81FE7-7279-47F6-B788-FD056EDDF254}`) so `DllRegisterServer`/`DllUnregisterServer` register both x64 and WOW6432Node `InprocServer32` cleanly without colliding with Jamotong (`T092` contract test added).
+- **64-bit Notepad++ Scintilla selection crash (`src/edit_session.c`)**: replaced `SCI_GETTEXTRANGE` (whose 32-bit `LONG` range struct mismatches 64-bit Notepad++'s `intptr_t` `Sci_PositionCR` patch and caused an access violation on single-selection Hanja conversion) with pointer-free bounded `SCI_GETCHARAT` (`2007`) reads plus single-stream selection re-verification (`SCI_GETSELECTIONS`/`SCI_GETSELECTIONMODE`).
+- Verified on Windows 11 x64/x86 VM (COM/TSF coexistence with Jamotong, candidate/code-input popups, Esc commit-and-pass, candidate cancel/reopen, RichEdit block-Hanja, and Notepad++ 8.9.8.1 single/multi/rectangular selection).
+
 ## [1.0.1] - 2026-12-13
 
 ### Changed

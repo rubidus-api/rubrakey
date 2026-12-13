@@ -2478,10 +2478,12 @@ KEYDOWN이 queue된 뒤 KEYUP만 실패하면 결과는 부분/미확정이다. 
 - **★Scintilla(Notepad++ 등)는 클래스 이름으로 가려 맨 먼저 다룬다.** `EM_EXGETSEL`/`EM_GETSELTEXT` 에
   답하긴 하지만 **바이트** 오프셋과 **UTF-8 바이트**로 된 선택을 `WCHAR` 버퍼에 써 넣는다 — `한`(`ED 95 9C`)이
   쓰레기 글자 셋(`U+95ED …`)으로 돌아와 사전 조회가 빗나가고, 선택 한자 변환이 소리 없이 무동작이 된다
-  (Notepad++ 8.9 실측, 2026-09-30). 클래스 `Scintilla` 면 `SCI_GETSELECTIONSTART`/`END`(2143/2145)와
-  `SCI_GETSELTEXT`(2161)로 바이트 버퍼에 받아, 문서 코드 페이지 `SCI_GETCODEPAGE`(2137; 65001 = UTF-8,
-  0 = ANSI 코드 페이지)로 바꾼다. TIP 은 앱 프로세스 안에 있으니 지역 버퍼로 충분하다. 교체는 평소의 TSF 삽입으로
-  된다 — Scintilla 는 IME 결과로 선택을 바꾼다.
+  (Notepad++ 8.9 실측, 2026-09-30). 클래스 `Scintilla` 면 `SCI_GETSELECTIONS == 1`(2570)·
+  `SCI_GETSELECTIONMODE == 0`(2423, `SC_SEL_STREAM`)을 먼저 확인하고 `SCI_GETSELECTIONSTART`/`END`(2143/2145)
+  구간 바이트를 포인터·구조체 없는 `SCI_GETCHARAT`(2007) 제한 루프로 읽은 뒤(64비트 Notepad++ 는
+  `Sci_PositionCR` 을 `intptr_t` 로 패치해 `SCI_GETTEXTRANGE`(2162) `LONG` 구조체와 어긋나 `0xc0000005`
+  크래시 유발 — Notepad++ 8.9.8.1 실측, 2026-12-13) 선택을 재검증해 `SCI_GETCODEPAGE`(2137; 65001 = UTF-8,
+  0 = ANSI 코드 페이지)로 바꾼다. 교체는 평소의 TSF 삽입으로 된다 — Scintilla 는 IME 결과로 선택을 바꾼다.
 - **캐럿 앞 단어 교체**(CUAS 호환, 네이티브 전용이던 `ShiftStart` 대체): `EM_EXGETSEL`(폴백
   `EM_GETSEL`)로 캐럿을 얻고, `EM_EXSETSEL`/`EM_SETSEL`로 구간을 선택한 뒤, **읽어서 기대 단어와
   일치하는지 검증**하고 `EM_REPLACESEL`한다. Windows의 `wchar_t` 길이는 이미 UTF-16 code-unit

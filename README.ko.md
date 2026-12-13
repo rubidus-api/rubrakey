@@ -1,4 +1,4 @@
-**한국어** | [English](README.md) — **RubraKey v1.0.1** — [Pages](https://rubidus-api.github.io/rubrakey/) — [MSI](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.1/rubrakey-1.0.1.msi) · [ZIP](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.1/rubrakey-1.0.1.zip) · [Cleanup tool](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.1/rubrakey-cleanup-1.0.1.exe) · [Manual(en)](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.1/rubrakey-manual-1.0.1-en.pdf) · [Manual(ko)](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.1/rubrakey-manual-1.0.1-ko.pdf)
+**한국어** | [English](README.md) — **RubraKey v1.0.2** — [Pages](https://rubidus-api.github.io/rubrakey/) — [MSI](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.2/rubrakey-1.0.2.msi) · [ZIP](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.2/rubrakey-1.0.2.zip) · [Cleanup tool](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.2/rubrakey-cleanup-1.0.2.exe) · [Manual(en)](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.2/rubrakey-manual-1.0.2-en.pdf) · [Manual(ko)](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.2/rubrakey-manual-1.0.2-ko.pdf)
 
 # <img src="docs/assets/icon.svg" alt="" width="32" height="32" align="absmiddle"> RubraKey (루브라키)
 
@@ -28,9 +28,9 @@ TSF(Text Services Framework) 텍스트 서비스입니다. Windows 에서 한글
 
 | | 최신 릴리스 (클릭 = 바로 다운로드) |
 |---|---|
-| **루브라키 설치 패키지 (권장)** | **[rubrakey-1.0.1.msi](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.1/rubrakey-1.0.1.msi)** — 두 번 눌러 설치(영어·한국어, 폴더 선택). **파일 하나**: 구성 요소 페이지에서 중국어 간체·번체·일본어를 체크하면 함께 설치됩니다(셋 다 약 21MB). 제거는 "설치된 앱"에서 |
-| 루브라키 zip (설치기 없음) | [rubrakey-1.0.1.zip](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.1/rubrakey-1.0.1.zip) — 같은 파일만 담았습니다. 손으로 두고 등록합니다([설치와 제거](https://rubidus-api.github.io/rubrakey/ko/manual/manual-01-install.html) 참고) |
-| 정리 도구 | [rubrakey-cleanup-1.0.1.exe](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.1/rubrakey-cleanup-1.0.1.exe) — 이 PC 에서 루브라키의 **모든 판**을 지웁니다: 설치본, 설치기 없이 한 등록(zip)과 그것들이 남긴 것. 내 설정은 칸을 체크할 때만. zip 을 푼 폴더에서는 `rubrakey*` 파일을 지우고, README·LICENSE 같은 흔한 이름은 폴더 이름이 `RubraKey` 또는 `rubrakey-<판>` 이고 그 안에 프로그램이 있을 때만 지웁니다(`rubrakey_ime` 같은 소스 폴더 등은 그대로 두고 기록합니다). 실행 → 관리자 확인 → 모두 지우기; 재부팅하라고 하면 재부팅한 뒤 다시 실행하세요 |
+| **루브라키 설치 패키지 (권장)** | **[rubrakey-1.0.2.msi](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.2/rubrakey-1.0.2.msi)** — 두 번 눌러 설치(영어·한국어, 폴더 선택). **파일 하나**: 구성 요소 페이지에서 중국어 간체·번체·일본어를 체크하면 함께 설치됩니다(셋 다 약 21MB). 제거는 "설치된 앱"에서 |
+| 루브라키 zip (설치기 없음) | [rubrakey-1.0.2.zip](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.2/rubrakey-1.0.2.zip) — 같은 파일만 담았습니다. 손으로 두고 등록합니다([설치와 제거](https://rubidus-api.github.io/rubrakey/ko/manual/manual-01-install.html) 참고) |
+| 정리 도구 | [rubrakey-cleanup-1.0.2.exe](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.2/rubrakey-cleanup-1.0.2.exe) — 이 PC 에서 루브라키의 **모든 판**을 지웁니다: 설치본, 설치기 없이 한 등록(zip)과 그것들이 남긴 것. 내 설정은 칸을 체크할 때만. zip 을 푼 폴더에서는 `rubrakey*` 파일을 지우고, README·LICENSE 같은 흔한 이름은 폴더 이름이 `RubraKey` 또는 `rubrakey-<판>` 이고 그 안에 프로그램이 있을 때만 지웁니다(`rubrakey_ime` 같은 소스 폴더 등은 그대로 두고 기록합니다). 실행 → 관리자 확인 → 모두 지우기; 재부팅하라고 하면 재부팅한 뒤 다시 실행하세요 |
 
 전체 버전 목록·릴리스 노트: [Releases](https://github.com/rubidus-api/rubrakey/releases)
 

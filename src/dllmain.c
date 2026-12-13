@@ -10,7 +10,7 @@ LONG g_DllRefCount = 0;
 HINSTANCE g_hInst = NULL;
 CRITICAL_SECTION g_configLock;   // live config 접근 직렬화 (입력 스레드 ↔ 설정 스레드)
 
-static const WCHAR c_szInfoKeyPrefix[] = L"CLSID\\{C471BCF2-343F-4187-A103-24151C3E20B9}";
+static const WCHAR c_szInfoKeyPrefix[] = L"CLSID\\{07D81FE7-7279-47F6-B788-FD056EDDF254}";
 static const WCHAR c_szInprocServer32[] = L"InprocServer32";
 static const WCHAR c_szModelName[] = L"Apartment";
 static const WCHAR c_szDescription[] = L"RubraKey IME Text Service";

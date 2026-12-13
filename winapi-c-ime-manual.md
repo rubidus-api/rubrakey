@@ -2755,10 +2755,13 @@ message first, then the plain-EDIT message:
   `EM_EXGETSEL`/`EM_GETSELTEXT`, but with **byte** offsets and the selection as **UTF-8 bytes**
   written into your `WCHAR` buffer — `한` (`ED 95 9C`) comes back as three junk characters
   (`U+95ED …`), the dictionary lookup misses, and selection hanja silently does nothing (measured
-  on Notepad++ 8.9, 2026-09-30). For class `Scintilla` use `SCI_GETSELECTIONSTART`/`END` (2143/2145)
-  and `SCI_GETSELTEXT` (2161) into a byte buffer, then convert with the document code page
-  `SCI_GETCODEPAGE` (2137; 65001 = UTF-8, 0 = the ANSI code page). The TIP lives in the app's
-  process, so local buffers are fine. Replacing works through the normal TSF insert — Scintilla
+  on Notepad++ 8.9, 2026-09-30). For class `Scintilla`, first check `SCI_GETSELECTIONS == 1` (2570)
+  and `SCI_GETSELECTIONMODE == 0` (2423, `SC_SEL_STREAM`), get `[start, end)` via
+  `SCI_GETSELECTIONSTART`/`END` (2143/2145), read bytes in a bounded loop via pointer-free
+  `SCI_GETCHARAT` (2007) — avoiding `SCI_GETTEXTRANGE` (2162), whose `LONG` struct mismatches
+  64-bit Notepad++'s `intptr_t` `Sci_PositionCR` patch (`0xc0000005` measured on Notepad++ 8.9.8.1,
+  2026-12-13) — then re-verify selection invariants and convert with `SCI_GETCODEPAGE` (2137; 65001 = UTF-8,
+  0 = the ANSI code page). Replacing works through the normal TSF insert — Scintilla
   replaces the selection with the IME result.
 - **Replace a word before the caret** (the tested EDIT-family route, replacing the TSF
   `ShiftStart`): get the caret via `EM_EXGETSEL` (fallback `EM_GETSEL`), select the run with
