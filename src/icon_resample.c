@@ -1,20 +1,9 @@
-// icon_resample.c — Lanczos-3 (분리형) 리샘플러. 2026-11-13 오너 요청: "16px 기준, 나머지는 초고품질 리사이즈 필터(Lanczos 등)".
-//   · 선형광(감마 보정)에서 섞는다 — 어두운 글자와 밝은 바탕이 sRGB 값으로 섞이면 글자가 가늘어 보인다.
-//   · 알파는 미리곱해서 섞는다(네 모서리의 투명 점이 번지지 않는다), 가장자리는 바깥 점을 되풀이한다.
-//   · 링잉(고리 모양 오버슈트)은 0..1 로 잘라 낸다. 결과는 아이콘 DIB 용 미리곱 BGRA.
+// icon_resample.c — 선형광 면적(픽셀 겹침) 리샘플러 (링잉·음수 가중치 없음).
+//   · 선형광(감마 보정)에서 섞는다 — 글자와 바탕이 sRGB 값으로 섞이면 획이 가늘어 보인다.
+//   · 알파는 미리곱해서 섞는다(네 모서리의 투명 점이 번지지 않는다), 모든 가중치는 양수이고 합이 1 이다.
+//   · 결과는 아이콘 DIB 용 미리곱 BGRA.
 #include "icon_resample.h"
 #include <math.h>
-
-#define LOBES 3
-#define PI_ 3.14159265358979323846
-
-static double Lanczos(double x) {
-    if (x < 0) x = -x;
-    if (x >= LOBES) return 0.0;
-    if (x < 1e-9) return 1.0;
-    double px = PI_ * x;
-    return LOBES * sin(px) * sin(px / LOBES) / (px * px);
-}
 
 static double ToLinear(unsigned v) {
     double c = v / 255.0;
@@ -30,17 +19,21 @@ static unsigned ToSrgb(double l) {
 
 #define MAXN 32      // 원본 최대
 #define MAXM 64      // 목표 최대 (400% 트레이)
-// 목표 한 칸이 원본의 어느 점들에서 얼마씩 섞이는가
-static int Weights(int n, int m, int o, int idx[2 * LOBES + 2], double w[2 * LOBES + 2]) {
-    double c = (o + 0.5) * n / m - 0.5;   // 원본 좌표계의 중심
-    int lo = (int)floor(c) - LOBES + 1, k = 0;
-    double sum = 0;
-    for (int i = lo; i < lo + 2 * LOBES; i++) {
-        double v = Lanczos(c - i);
-        idx[k] = i < 0 ? 0 : i >= n ? n - 1 : i;
-        w[k++] = v; sum += v;
+// 목표 한 칸이 원본의 어느 점들에서 얼마씩 겹치는가 (1/m 단위 정수 좌표: 음수 가중치 없음)
+static int Weights(int n, int m, int o, int idx[MAXN], double w[MAXN]) {
+    int a0 = o * n, a1 = (o + 1) * n;
+    int i0 = a0 / m, i1 = (a1 - 1) / m;
+    if (i0 < 0) i0 = 0;
+    if (i1 >= n) i1 = n - 1;
+    int k = 0;
+    for (int i = i0; i <= i1; i++) {
+        int lo = a0 > i * m ? a0 : i * m;
+        int hi = a1 < (i + 1) * m ? a1 : (i + 1) * m;
+        if (hi > lo) {
+            idx[k] = i;
+            w[k++] = (double)(hi - lo) / (double)n;
+        }
     }
-    for (int i = 0; i < k; i++) w[i] /= sum;
     return k;
 }
 
@@ -60,7 +53,7 @@ void IconResample(const unsigned *src, int n, unsigned *dst, int m) {
         double a = ((p >> 24) & 255) / 255.0;
         pm[i][0] = lin[(p >> 16) & 255] * a; pm[i][1] = lin[(p >> 8) & 255] * a; pm[i][2] = lin[p & 255] * a; pm[i][3] = a;
     }
-    int idx[2 * LOBES + 2]; double w[2 * LOBES + 2];
+    int idx[MAXN]; double w[MAXN];
     for (int ox = 0; ox < m; ox++) {
         int k = Weights(n, m, ox, idx, w);
         for (int y = 0; y < n; y++) {

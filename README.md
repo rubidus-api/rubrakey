@@ -1,4 +1,4 @@
-[한국어](README.ko.md) | **English** — **RubraKey v1.0.2** — [Pages](https://rubidus-api.github.io/rubrakey/) — [MSI](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.2/rubrakey-1.0.2.msi) · [ZIP](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.2/rubrakey-1.0.2.zip) · [Cleanup tool](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.2/rubrakey-cleanup-1.0.2.exe) · [Manual(en)](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.2/rubrakey-manual-1.0.2-en.pdf) · [Manual(ko)](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.2/rubrakey-manual-1.0.2-ko.pdf)
+[한국어](README.ko.md) | **English** — **RubraKey v1.0.3** — [Pages](https://rubidus-api.github.io/rubrakey/) — [MSI](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-1.0.3.msi) · [ZIP](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-1.0.3.zip) · [Cleanup tool](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-cleanup-1.0.3.exe) · [Manual(en)](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-manual-1.0.3-en.pdf) · [Manual(ko)](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-manual-1.0.3-ko.pdf)
 
 # <img src="docs/assets/icon.svg" alt="" width="32" height="32" align="absmiddle"> RubraKey
 
@@ -6,7 +6,12 @@
 Services Framework) text service with no frameworks and no external libraries, for anyone who types
 Korean on Windows and wants a small, offline IME whose keyboard layouts are plain text files.
 
-> **Rebranding notice:** RubraKey is the Rubra-series rebranding of **Jamotong** (developed under that name up to v0.76.10). Active development continues permanently here under RubraKey with independent Windows registration, settings paths, and Rubra-series icons.
+> [!IMPORTANT]
+> **Migrating from legacy Jamotong & Cleanup tools:**
+> RubraKey is the Rubra-series rebranding of **[Jamotong](https://rubidus-api.github.io/jamotong_ime/en/)** ([GitHub repository](https://github.com/rubidus-api/jamotong_ime)), permanently split at v1.0.0 with independent Windows registration, paths, and icons. To cleanly remove RubraKey and/or legacy Jamotong:
+>
+> - **RubraKey Cleanup tool (removes RubraKey + optional Jamotong):** **[rubrakey-cleanup-1.0.3.exe](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-cleanup-1.0.3.exe)** — removes every version of RubraKey, and tick **“Also remove legacy Jamotong”** to remove Jamotong in the same pass.
+> - **Legacy Jamotong Complete Removal tool (v0.76.10):** **[jamotong-cleanup-0.76.10.exe (Pages)](https://rubidus-api.github.io/jamotong_ime/downloads/jamotong-cleanup-0.76.10.exe)** · **[GitHub Releases mirror](https://github.com/rubidus-api/jamotong_ime/releases/download/v0.76.10/jamotong-cleanup-0.76.10.exe)** — removes legacy Jamotong only without affecting RubraKey.
 
 ## Why this IME
 
@@ -33,9 +38,10 @@ Korean on Windows and wants a small, offline IME whose keyboard layouts are plai
 
 | | Latest release (direct download) |
 |---|---|
-| **RubraKey installer package (recommended)** | **[rubrakey-1.0.2.msi](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.2/rubrakey-1.0.2.msi)** — double-click to install (English or Korean, you choose the folder). **One file**: tick Chinese Simplified, Chinese Traditional or Japanese on the features page to install them too (about 21 MB with all three); remove it from Installed apps |
-| RubraKey zip (no installer) | [rubrakey-1.0.2.zip](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.2/rubrakey-1.0.2.zip) — the same files, to place and register by hand (see [Installing and removing](https://rubidus-api.github.io/rubrakey/en/manual/manual-01-install.html)) |
-| Cleanup tool | [rubrakey-cleanup-1.0.2.exe](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.2/rubrakey-cleanup-1.0.2.exe) — removes **every version** of RubraKey from this PC: the installer, a registration without an installer (zip), and what they left; your settings only if you tick the box. In a folder you unpacked the zip into it removes the `rubrakey*` files, and common names such as README or LICENSE only if the folder is named `RubraKey` or `rubrakey-<version>` and the program is in it (anything else, such as a source folder `rubrakey_ime`, is left in place and logged). Run it, approve the administrator prompt, Remove all; if it asks for a restart, restart and run it again |
+| **RubraKey installer package (recommended)** | **[rubrakey-1.0.3.msi](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-1.0.3.msi)** — double-click to install (English or Korean, you choose the folder). **One file**: tick Chinese Simplified, Chinese Traditional or Japanese on the features page to install them too (about 21 MB with all three); remove it from Installed apps |
+| RubraKey zip (no installer) | [rubrakey-1.0.3.zip](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-1.0.3.zip) — the same files, to place and register by hand (see [Installing and removing](https://rubidus-api.github.io/rubrakey/en/manual/manual-01-install.html)) |
+| **RubraKey Cleanup tool (RubraKey & optional Jamotong)** | **[rubrakey-cleanup-1.0.3.exe](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-cleanup-1.0.3.exe)** — removes **every version** of RubraKey from this PC: the installer, a registration without an installer (zip), and what they left; **tick the optional box if you also want to remove legacy Jamotong**, and tick the settings box only if you want your settings removed too. In a folder you unpacked the zip into it removes the `rubrakey*` files, and common names such as README or LICENSE only if the folder is named `RubraKey` or `rubrakey-<version>` and the program is in it (anything else, such as a source folder `rubrakey_ime`, is left in place and logged). Run it, approve the administrator prompt, Remove all; if it asks for a restart, restart and run it again |
+| **Legacy Jamotong Cleanup tool** | **[jamotong-cleanup-0.76.10.exe (Pages)](https://rubidus-api.github.io/jamotong_ime/downloads/jamotong-cleanup-0.76.10.exe)** · **[GitHub mirror](https://github.com/rubidus-api/jamotong_ime/releases/download/v0.76.10/jamotong-cleanup-0.76.10.exe)** — standalone complete removal tool for legacy **[Jamotong](https://rubidus-api.github.io/jamotong_ime/en/)** ([GitHub](https://github.com/rubidus-api/jamotong_ime)) only (MSIs, language packs, zip/bat registrations, IMM32 `.ime`, registry); does not affect RubraKey |
 
 All versions and release notes: [Releases](https://github.com/rubidus-api/rubrakey/releases)
 

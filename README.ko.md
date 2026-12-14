@@ -1,4 +1,4 @@
-**한국어** | [English](README.md) — **RubraKey v1.0.2** — [Pages](https://rubidus-api.github.io/rubrakey/) — [MSI](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.2/rubrakey-1.0.2.msi) · [ZIP](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.2/rubrakey-1.0.2.zip) · [Cleanup tool](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.2/rubrakey-cleanup-1.0.2.exe) · [Manual(en)](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.2/rubrakey-manual-1.0.2-en.pdf) · [Manual(ko)](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.2/rubrakey-manual-1.0.2-ko.pdf)
+**한국어** | [English](README.md) — **RubraKey v1.0.3** — [Pages](https://rubidus-api.github.io/rubrakey/) — [MSI](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-1.0.3.msi) · [ZIP](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-1.0.3.zip) · [Cleanup tool](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-cleanup-1.0.3.exe) · [Manual(en)](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-manual-1.0.3-en.pdf) · [Manual(ko)](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-manual-1.0.3-ko.pdf)
 
 # <img src="docs/assets/icon.svg" alt="" width="32" height="32" align="absmiddle"> RubraKey (루브라키)
 
@@ -6,7 +6,12 @@
 TSF(Text Services Framework) 텍스트 서비스입니다. Windows 에서 한글을 치면서 작고, 인터넷 없이 돌고,
 자판을 텍스트 파일로 직접 만들 수 있는 입력기를 찾는 분을 위한 것입니다.
 
-> **리브랜딩 안내:** RubraKey는 기존 **자모통(Jamotong, v0.76.10까지)**이 루브라(Rubra) 시리즈로 리브랜딩된 프로젝트입니다. 이후 개발은 모두 RubraKey에서 이어지며, Windows 등록·설정 경로와 아이콘이 자모통과 독립적으로 분리되었습니다.
+> [!IMPORTANT]
+> **구버전 자모통(Jamotong)에서 이전·정리하기:**
+> RubraKey는 **[자모통(Jamotong)](https://rubidus-api.github.io/jamotong_ime/ko/)** ([GitHub 저장소](https://github.com/rubidus-api/jamotong_ime))에서 v1.0.0부터 리브랜딩되어 독립적으로 동작합니다. 기존 자모통이나 루브라키를 깔끔하게 제거하려면 아래 두 정리 도구를 이용하세요.
+>
+> - **루브라키 정리 도구 (루브라키 + 자모통 함께 삭제 가능):** **[rubrakey-cleanup-1.0.3.exe](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-cleanup-1.0.3.exe)** — 루브라키 모든 판을 지우며, **“구버전 자모통(Jamotong)도 함께 지우기”** 체크박스를 선택하면 자모통까지 한 번에 제거합니다.
+> - **자모통 전용 완전 삭제 도구 (v0.76.10):** **[jamotong-cleanup-0.76.10.exe (Pages)](https://rubidus-api.github.io/jamotong_ime/downloads/jamotong-cleanup-0.76.10.exe)** · **[GitHub 릴리스 미러](https://github.com/rubidus-api/jamotong_ime/releases/download/v0.76.10/jamotong-cleanup-0.76.10.exe)** — 구버전 자모통만 단독으로 제거할 때 사용합니다(루브라키에 영향 없음).
 
 ## 장점
 
@@ -28,9 +33,10 @@ TSF(Text Services Framework) 텍스트 서비스입니다. Windows 에서 한글
 
 | | 최신 릴리스 (클릭 = 바로 다운로드) |
 |---|---|
-| **루브라키 설치 패키지 (권장)** | **[rubrakey-1.0.2.msi](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.2/rubrakey-1.0.2.msi)** — 두 번 눌러 설치(영어·한국어, 폴더 선택). **파일 하나**: 구성 요소 페이지에서 중국어 간체·번체·일본어를 체크하면 함께 설치됩니다(셋 다 약 21MB). 제거는 "설치된 앱"에서 |
-| 루브라키 zip (설치기 없음) | [rubrakey-1.0.2.zip](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.2/rubrakey-1.0.2.zip) — 같은 파일만 담았습니다. 손으로 두고 등록합니다([설치와 제거](https://rubidus-api.github.io/rubrakey/ko/manual/manual-01-install.html) 참고) |
-| 정리 도구 | [rubrakey-cleanup-1.0.2.exe](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.2/rubrakey-cleanup-1.0.2.exe) — 이 PC 에서 루브라키의 **모든 판**을 지웁니다: 설치본, 설치기 없이 한 등록(zip)과 그것들이 남긴 것. 내 설정은 칸을 체크할 때만. zip 을 푼 폴더에서는 `rubrakey*` 파일을 지우고, README·LICENSE 같은 흔한 이름은 폴더 이름이 `RubraKey` 또는 `rubrakey-<판>` 이고 그 안에 프로그램이 있을 때만 지웁니다(`rubrakey_ime` 같은 소스 폴더 등은 그대로 두고 기록합니다). 실행 → 관리자 확인 → 모두 지우기; 재부팅하라고 하면 재부팅한 뒤 다시 실행하세요 |
+| **루브라키 설치 패키지 (권장)** | **[rubrakey-1.0.3.msi](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-1.0.3.msi)** — 두 번 눌러 설치(영어·한국어, 폴더 선택). **파일 하나**: 구성 요소 페이지에서 중국어 간체·번체·일본어를 체크하면 함께 설치됩니다(셋 다 약 21MB). 제거는 "설치된 앱"에서 |
+| 루브라키 zip (설치기 없음) | [rubrakey-1.0.3.zip](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-1.0.3.zip) — 같은 파일만 담았습니다. 손으로 두고 등록합니다([설치와 제거](https://rubidus-api.github.io/rubrakey/ko/manual/manual-01-install.html) 참고) |
+| **루브라키 정리 도구 (루브라키·자모통 삭제)** | **[rubrakey-cleanup-1.0.3.exe](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-cleanup-1.0.3.exe)** — 이 PC 에서 루브라키의 **모든 판**을 지웁니다: 설치본, 설치기 없이 한 등록(zip)과 그것들이 남긴 것. **구버전 자모통(Jamotong)도 체크박스를 선택하면 함께 지울 수 있고**, 내 설정은 아래 칸을 체크할 때만 지워집니다. zip 을 푼 폴더에서는 `rubrakey*` 파일을 지우고, README·LICENSE 같은 흔한 이름은 폴더 이름이 `RubraKey` 또는 `rubrakey-<판>` 이고 그 안에 프로그램이 있을 때만 지웁니다(`rubrakey_ime` 같은 소스 폴더 등은 그대로 두고 기록합니다). 실행 → 관리자 확인 → 모두 지우기; 재부팅하라고 하면 재부팅한 뒤 다시 실행하세요 |
+| **구버전 자모통 전용 삭제 도구** | **[jamotong-cleanup-0.76.10.exe (Pages)](https://rubidus-api.github.io/jamotong_ime/downloads/jamotong-cleanup-0.76.10.exe)** · **[GitHub 미러](https://github.com/rubidus-api/jamotong_ime/releases/download/v0.76.10/jamotong-cleanup-0.76.10.exe)** — 구버전 **[자모통(Jamotong)](https://rubidus-api.github.io/jamotong_ime/ko/)** ([GitHub](https://github.com/rubidus-api/jamotong_ime))의 모든 판(MSI, 언어팩, zip/bat 등록, IMM32 `.ime`, 레지스트리)만 단독으로 깨끗이 지웁니다(RubraKey 에는 영향을 주지 않습니다) |
 
 전체 버전 목록·릴리스 노트: [Releases](https://github.com/rubidus-api/rubrakey/releases)
 

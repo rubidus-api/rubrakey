@@ -8,6 +8,17 @@ Releases before 1.0.0 carried the name **Jamotong** (자모통, `jamotong.dll` /
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-14
+
+### Changed
+- **Refined 2-color 3D globe keycap icon and Pages MSI download label**: simplified `16px`/`20px` app icons to a crisp globe inside a rounded `#9B1B30` square and sculpted `24px–256px` sizes as a pure 2-color (`#9B1B30` + `#FFFFFF`) 3D trapezoidal keycap with all four corner bevel ridges across Windows binaries (`src/rubrakey.ico`), documentation (`docs/assets/icon.svg`), and GitHub Pages (`ops/scripts/make-icon.py`); labeled the GitHub Pages primary download button `Download (MSI)` / `내려받기 (MSI)` (`ops/doc-src/doc.toml`).
+
+### Added
+- **Opt-in legacy Jamotong removal in `rubrakey-cleanup.exe` (`src/cleanup_tool.c`)**: added an opt-in checkbox (unchecked by default) to also scan and remove legacy Jamotong (MSI products, CJK language packs, COM/TSF/IMM32 registrations, install folders, registry entries, and optionally `%APPDATA%\Jamotong` when the user-data box is ticked).
+
+### Fixed
+- **High-DPI tray layout icon color shift and ringing (`src/icon_resample.c`)**: replaced Lanczos-3 resampling (whose negative lobes pulled `#9B1B30`'s low linear green/blue channels below zero near bright glyph strokes, collapsing G/B to `0` and producing mottled dark-red ringing at 125%/150%/200% DPI) with a non-negative linear-light pixel-coverage (area) resampler that preserves exact `#9B1B30` background and crisp glyphs across all DPIs.
+
 ## [1.0.2] - 2026-12-13
 
 ### Fixed
