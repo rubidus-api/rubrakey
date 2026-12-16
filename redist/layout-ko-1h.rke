@@ -1,5 +1,5 @@
 rke 1.
-rem 한 손 한글 — 행 분리 조합 (RFC-0007). 왼손 여덟 글쇠와 엄지 셋으로 한글·영문·기호·숫자·이동·펑션을 다 친다.
+rem 1H 한글 — 1H 자판의 한글. 행 분리 조합 (RFC-0007). 왼손 여덟 글쇠와 엄지 셋으로 한글·영문·기호·숫자·이동·펑션을 다 친다.
 rem   이 파일은 ops/tools/gen_onehand.py 가 만든다 — 고칠 때는 그 표를 고친다.
 rem
 rem   한글(기본 층): 윗줄 q w e r 을 함께 누르면 자음, 아랫줄 a s d f 를 함께 누르면 모음. 한 조합을 다 뗀 뒤 다음
@@ -12,9 +12,10 @@ rem     b 를 누른 채: f Ctrl · d Shift · s Alt · a Win · r 오른Ctrl ·
 rem     space 를 누른 채: f Backspace · d Space · s Enter · a Delete · r Tab · e Esc
 rem   손가락 여덟(q w e r a s d f)을 함께 눌렀다 떼면 어느 층에서나 걸어 둔 수식키·층·포인터를 다 풀고 한글 층으로
 rem     돌아간다 (reset).
-rem   단축키(Ctrl+C 등)는 영문 층에서 친다 — 영문 글자는 실제 글쇠로 나가 수식키가 얹힌다.
+rem   영문 층은 1H 영어(layout-en-1h.rke)의 기본 층과 같다. 단축키(Ctrl+C 등)는 영문 층에서 친다 —
+rem     영문 글자는 실제 글쇠로 나가 수식키가 얹힌다.
 
-name 한 손 한글.
+name 1H 한글.
 abbrev KO1H.
 license "루브라키(구 자모통) RFC-0007 의 배열. 이 파일의 표기는 루브라키의 것이다.".
 engine hangul.
@@ -98,33 +99,37 @@ chord f key back,
       e key esc.
 
 layer eng.
-rem L1 영문 (§11.6) — 실제 글쇠로 나가 Shift·Ctrl 이 얹힌다
-chord f  key e,
-      d  key t,
-      s  key a,
-      r  key c,
-      e  key r,
-      a  key v,
-      w  key d,
-      q  key y,
-      fd key s,
-      ds key n,
-      re key o,
-      fs key i,
-      fe key f,
-      se key z,
-      sa key x,
-      ew key p,
-      fa key l,
-      da key u,
-      rw key w,
-      aw key b,
-      ra key g,
-      ea key h,
-      dr key m,
-      wq key k,
-      fw key j,
-      sr key q.
+rem 영문 — 한 줄 안의 조합, 빈도와 손가락 힘으로 놓았다. 실제 글쇠로 나가 Shift·Ctrl 이 얹힌다
+chord f    key e,
+      d    key t,
+      r    key a,
+      s    key o,
+      e    key i,
+      df   key n,
+      w    key s,
+      sd   key h,
+      er   key r,
+      a    key d,
+      we   key l,
+      sdf  key c,
+      sf   key u,
+      wer  key m,
+      as   key w,
+      q    key f,
+      wr   key g,
+      asd  key y,
+      ad   key p,
+      asdf key b,
+      asf  key v,
+      af   key k,
+      qe   key j,
+      qwr  key x,
+      qer  key q,
+      qr   key z,
+      qw   text ",",
+      adf  text ".",
+      qwe  text "'",
+      qwer mod shift.
 
 layer sym.
 rem L2 기호 (§11.7 ①)

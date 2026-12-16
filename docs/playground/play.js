@@ -20,6 +20,11 @@ const T = {
     errAt: '줄 {l}, 칸 {c}', privacy: '이 쪽은 아무 데도 접속하지 않습니다. 자판 글은 이 브라우저에만 남습니다.',
     source: '루브라키 저장소', format: '.rke 형식', engineNote: '연습장의 엔진은 입력기의 C 엔진을 옮긴 것이고, 같은 키를 쳐서 같은 글이 나오는지 시험으로 견줍니다.',
     fix: '틀린 글자를 지우세요', noHint: '', shiftHint: '⇧',
+    outTitle: '자판이 내보낸 것', outMods: '수식키', outSent: '보낸 키', outPad: '마우스',
+    outPadNote: '진짜 마우스는 움직이지 않습니다. 자판이 보낸 마우스 동작을 여기에 보여 줍니다.',
+    modPending: '다음 키에', modHeld: '누르는 중', none: '없음',
+    btnLeft: '왼쪽 클릭', btnRight: '오른쪽 클릭', btnMiddle: '가운데 클릭', btnDown: '누름', btnUp: '뗌', btnDrag: '끌기',
+    wheel: '휠', move: '이동',
   },
   en: {
     title: 'RubraKey typing playground', navBuiltin: 'Shipped layouts', navCustom: 'Your layout', navManual: 'RubraKey home',
@@ -34,6 +39,11 @@ const T = {
     errAt: 'line {l}, column {c}', privacy: 'This page connects to nothing. Your layout text stays in this browser.',
     source: 'RubraKey repository', format: '.rke format', engineNote: "The engine here is a port of the IME's C engine; a test types the same keys into both and compares the text.",
     fix: 'Delete the wrong letters', noHint: '', shiftHint: '⇧',
+    outTitle: 'What the layout sends', outMods: 'Modifiers', outSent: 'Keys sent', outPad: 'Mouse',
+    outPadNote: 'Your real mouse does not move; the pointer actions the layout sends are shown here.',
+    modPending: 'next key', modHeld: 'held', none: 'none',
+    btnLeft: 'left click', btnRight: 'right click', btnMiddle: 'middle click', btnDown: 'down', btnUp: 'up', btnDrag: 'drag',
+    wheel: 'wheel', move: 'move',
   },
 };
 const LINES = {
@@ -102,6 +112,7 @@ function setLayout(L) {
   target = '';
   newLine();
   buildKeyboard();
+  outReset();
   renderInfo();
 }
 
@@ -317,6 +328,122 @@ function flash(text) {
   if (text) flashTimer = setTimeout(() => { $('flash').innerHTML = ''; }, 1600);
 }
 
+// ── what the layout sends: modifiers, keys, pointer (shown only; nothing really moves) ──────────
+const MODS = [[12, 'Ctrl'], [3, 'Shift'], [48, 'Alt'], [192, 'Win']];
+const SENT_MAX = 10;
+const pad = { x: 0.5, y: 0.5, scroll: [0, 0], drag: false, raf: 0, last: 0, since: 0 };
+function keyName(vk, mods) {
+  let n = R.VKNAME[vk] || (vk >= 0x30 && vk <= 0x5A ? String.fromCharCode(vk) : '#' + vk);
+  if (n.length > 1) n = n[0].toUpperCase() + n.slice(1);
+  return R.modLabel(mods) + n;
+}
+// a key worth showing: one that does not just type its letter (Ctrl+C, arrows, F5, Backspace, Enter …)
+const plainKey = (vk, mods) => !(mods & ~3) && ((vk >= 0x41 && vk <= 0x5A) || (vk >= 0x30 && vk <= 0x39) || vk === 0x20);
+function outReset() {
+  const card = $('outCard');
+  if (!card) return;
+  const on = !!(layout && layout.chord);
+  card.hidden = !on;
+  $('sent').innerHTML = `<span class="meta">${esc(t('none'))}</span>`;
+  pad.x = 0.5; pad.y = 0.5; pad.scroll = [0, 0]; pad.drag = false;
+  $('padState').textContent = '';
+  drawPad();
+  outMods();
+}
+function outMods() {
+  if (!$('outCard') || !session) return;
+  const st = session.modState();
+  $('mods').innerHTML = MODS.map(([bits, n]) => {
+    const cls = st.held & bits ? 'mod held' : st.pending & bits ? 'mod pending' : 'mod';
+    const tip = st.held & bits ? t('modHeld') : st.pending & bits ? t('modPending') : '';
+    return `<span class="${cls}" title="${esc(tip)}">${n}${tip ? ` <small>${esc(tip)}</small>` : ''}</span>`;
+  }).join('');
+}
+function outSent(list) {
+  const box = $('sent');
+  if (box.querySelector('.meta')) box.innerHTML = '';
+  for (const [vk, mods] of list) {
+    if (plainKey(vk, mods)) continue;
+    const el = document.createElement('kbd');
+    el.className = 'sentkey new';
+    el.textContent = keyName(vk, mods);
+    box.prepend(el);
+    setTimeout(() => el.classList.remove('new'), 400);
+  }
+  while (box.children.length > SENT_MAX) box.lastChild.remove();
+}
+function drawPad() {
+  const dot = $('dot');
+  if (!dot) return;
+  dot.style.left = (pad.x * 100).toFixed(2) + '%';
+  dot.style.top = (pad.y * 100).toFixed(2) + '%';
+  dot.classList.toggle('drag', pad.drag);
+  $('pad').style.backgroundPosition = `${pad.scroll[0]}px ${pad.scroll[1]}px`;
+}
+function padMove(dx, dy) {   // engine units are screen pixels; the pad is a small screen
+  const w = $('pad').clientWidth || 300, h = $('pad').clientHeight || 160;
+  pad.x = Math.min(0.97, Math.max(0.02, pad.x + dx / w));
+  pad.y = Math.min(0.88, Math.max(0.03, pad.y + dy / h));
+  if (dx || dy) padState(`${t('move')} ${dx > 0 ? '→' : dx < 0 ? '←' : ''}${dy > 0 ? '↓' : dy < 0 ? '↑' : ''}`);
+}
+function padWheel(wx, wy) {   // wheel: + is up / right
+  pad.scroll[0] -= wx * 12; pad.scroll[1] += wy * 12;
+  padState(`${t('wheel')} ${wy > 0 ? '↑' : wy < 0 ? '↓' : ''}${wx > 0 ? '→' : wx < 0 ? '←' : ''}`);
+}
+let padStateTimer = 0;
+function padState(text) {
+  $('padState').textContent = text;
+  clearTimeout(padStateTimer);
+  padStateTimer = setTimeout(() => { $('padState').textContent = pad.drag ? t('btnDrag') : ''; }, 900);
+}
+function padClick(btn, what) {   // what: 0 click, 1 down, 2 up, 3 drag toggle
+  const names = [t('btnLeft'), t('btnRight'), t('btnMiddle')];
+  if (what === 1) pad.drag = true;
+  else if (what === 2) pad.drag = false;
+  else if (what === 3) pad.drag = !pad.drag;
+  const r = document.createElement('div');
+  r.className = 'ripple b' + btn;
+  r.style.left = $('dot').style.left; r.style.top = $('dot').style.top;
+  $('pad').appendChild(r);
+  setTimeout(() => r.remove(), 600);
+  padState(what === 0 ? names[btn] : what === 3 ? t('btnDrag') : `${names[btn]} ${what === 1 ? t('btnDown') : t('btnUp')}`);
+}
+function outPointer(list) {
+  for (const e of list) {
+    if (e.act === 'ptrMove' || e.act === 'mouseMove') padMove(e.p1, e.p2);
+    else if (e.act === 'ptrWheel') padWheel(e.p1, e.p2);
+    else if (e.act === 'mouseWheel') padWheel(0, e.p1);
+    else if (e.act === 'ptrBtn') padClick(e.p1, e.p2);
+    else if (e.act === 'mouseBtn') padClick(e.p1, e.p2 === 1 ? 1 : e.p2 === 2 ? 2 : 0);
+  }
+  drawPad();
+  padRun();
+}
+function padRun() {   // held pointer keys: keep moving (and speeding up) while the engine holds them
+  if (pad.raf || !session) return;
+  const v0 = session.ptrVector();
+  if (!v0.some((x) => x)) return;
+  pad.since = performance.now(); pad.last = pad.since;
+  const step = (ts) => {
+    const v = session ? session.ptrVector() : [0, 0, 0, 0];
+    if (!v.some((x) => x)) { pad.raf = 0; return; }
+    const dt = Math.min(50, ts - pad.last), speed = Math.min(6, 1 + (ts - pad.since) / 400);
+    pad.last = ts;
+    padMove(v[0] * speed * dt / 16, v[1] * speed * dt / 16);
+    if (v[2] || v[3]) { pad.scroll[0] -= v[2] * dt / 4; pad.scroll[1] += v[3] * dt / 4; padState(`${t('wheel')} ${v[3] > 0 ? '↑' : v[3] < 0 ? '↓' : ''}${v[2] > 0 ? '→' : v[2] < 0 ? '←' : ''}`); }
+    drawPad();
+    pad.raf = requestAnimationFrame(step);
+  };
+  pad.raf = requestAnimationFrame(step);
+}
+function outUpdate() {
+  if (!$('outCard') || !session) return;
+  if (session.sent.length) { outSent(session.sent); session.sent = []; }
+  if (session.ptrLog.length) { outPointer(session.ptrLog); session.ptrLog = []; }
+  else padRun();
+  outMods();
+}
+
 // ── typing ──────────────────────────────────────────────────────────────────
 function schedule() {
   clearTimeout(timer);
@@ -326,6 +453,9 @@ function schedule() {
 }
 function after() {
   if (!session) return;
+  outUpdate();
+  const panel = $('outCard') && !$('outCard').hidden;   // the panel shows keys and pointer; the badge is for the rest
+  if (panel) { session.keyLog = []; session.lastPointer = null; }
   if (session.keyLog.length) {
     const [vk, mods] = session.keyLog[session.keyLog.length - 1];
     flash(`${t('keyFlash')}: ${R.modLabel(mods)}${R.VKNAME[vk] || String.fromCharCode(vk)}`);

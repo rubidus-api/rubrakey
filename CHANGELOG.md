@@ -8,6 +8,21 @@ Releases before 1.0.0 carried the name **Jamotong** (자모통, `jamotong.dll` /
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-16
+
+### Added
+- **1H English** (`layout-en-1h.rke`, `EN1H`): the English partner of the one-hand layout, now named the
+  **1H layouts** (`1H 한글` / `1H 영어`). Same thumbs and layers; its base layer is the new English arrangement below.
+- **The playground shows what a layout sends**: modifiers waiting for the next key or held, the keys sent
+  (Ctrl+C, arrows, F-keys, Backspace …) and a small pretend screen where the layout's pointer moves, scrolls and
+  clicks (the real mouse does not move). The chord list labels each pointer action by its direction or button.
+
+### Changed
+- **The one-hand layout's English letters are chords within one row** (like its Hangul), placed by English
+  letter frequency and finger strength; all four top keys capitalise the next letter, and `,` `.` `'` have
+  places. The layout is renamed `1H 한글` (was `한 손 한글`) and its file `layout-ko-1h.rke` (was `layout-ko-onehand.rke`;
+  the installer removes what 2.0.0 built from the old file): if you had turned it on, turn it on again.
+
 ## [2.0.0] - 2026-12-16
 
 ### Changed (breaking)

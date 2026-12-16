@@ -1262,6 +1262,8 @@ class Session {
     this.L = layout;
     this.doc = '';
     this.keyLog = [];      // keys that do not type (arrows, Ctrl+C …): [vk, mods]
+    this.sent = [];        // every key the engine sends the application, for the page to show: [vk, mods]
+    this.ptrLog = [];      // every pointer action, for the page to show
     this.physMods = 0;     // modifiers the engine holds down (momentary mod, macro `with`)
     this.fsm = layout.kind === 'hangul' ? new Fsm(layout.hangul) : null;
     const self = this;
@@ -1277,7 +1279,7 @@ class Session {
         },
         sendKey(vk, mods) { self.appKey(vk, mods | self.physMods); },
         mods(bits, down) { self.physMods = down ? (self.physMods | bits) : (self.physMods & ~bits); },
-        pointer(e) { self.lastPointer = e; },
+        pointer(e) { self.lastPointer = e; self.ptrLog.push(e); },
       });
     }
   }
@@ -1287,6 +1289,7 @@ class Session {
   fsmResult(r) { if (r.commit) this.doc += r.commit; return r; }
   deleteBack() { if (this.doc) this.doc = Array.from(this.doc).slice(0, -1).join(''); }
   appKey(vk, mods) {   // a key the application receives
+    this.sent.push([vk, mods]);
     if (mods & ~3) { this.keyLog.push([vk, mods]); return; }
     if (vk === VK.BACK && !mods) this.deleteBack();
     else if (vk === VK.RETURN && !mods) this.doc += '\n';
@@ -1331,6 +1334,14 @@ class Session {
     return Math.max(now, until);
   }
   releaseAll() { if (this.kb) this.kb.releaseAll(); }
+  // for the page: modifiers held down now, and those waiting for the next key (one-shot)
+  modState() { return { held: this.physMods | (this.kb ? this.kb.heldMod : 0), pending: this.kb ? this.kb.oneshotMod : 0 }; }
+  // for the page: the pointer and wheel directions the held keys ask for now [mx, my, wx, wy]
+  ptrVector() {
+    const v = [0, 0, 0, 0];
+    if (this.kb) for (const x of this.kb.ptr.values()) for (let i = 0; i < 4; i++) v[i] += x[i];
+    return v;
+  }
   commit() { this.flushFsm(); }
   layerName() { return this.kb ? this.L.chord.layers[this.kb.eff()] : ''; }
 }
@@ -1355,8 +1366,16 @@ function actionLabel(L, e) {
     case 'reset': return '⟲' + (e.target > 0 ? cl.layers[e.target] : '');
     case 'macro': return '▶' + cl.macros[e.p1].name;
     case 'cancel': return '✕';
-    default: return '🖱';
+    case 'ptrMove': case 'mouseMove': return arrows(e.p1, e.p2, false);
+    case 'ptrWheel': return '⇕' + arrows(e.p1, e.p2, true);
+    case 'mouseWheel': return '⇕' + arrows(0, e.p1, true);
+    case 'ptrBtn': case 'mouseBtn': return '◉' + ['L', 'R', 'M'][e.p1] + (e.act === 'ptrBtn' ? ['', '↓', '↑', '⇄'][e.p2] : ['', '↓', '↑'][e.p2] || '');
+    default: return '◉';
   }
+}
+function arrows(dx, dy, wheel) {   // move: + is down; wheel: + is up
+  const v = wheel ? (dy > 0 ? '↑' : dy < 0 ? '↓' : '') : (dy > 0 ? '↓' : dy < 0 ? '↑' : '');
+  return v + (dx > 0 ? '→' : dx < 0 ? '←' : '');
 }
 function modLabel(m) {
   let s = '';

@@ -40,6 +40,21 @@
     <div class="flash" id="flash"></div>
     <div class="cover" data-t="focus">여기를 누르고 치세요</div>
   </div>
+  <div class="card outcard" id="outCard" hidden aria-live="polite">
+    <b data-t="outTitle">자판이 내보낸 것</b>
+    <div class="outgrid">
+      <div>
+        <div class="outrow"><span class="meta" data-t="outMods">수식키</span> <span class="mods" id="mods"></span></div>
+        <div class="outrow"><span class="meta" data-t="outSent">보낸 키</span></div>
+        <div class="sent" id="sent"></div>
+      </div>
+      <div>
+        <div class="outrow"><span class="meta" data-t="outPad">마우스</span> <span class="padstate" id="padState"></span></div>
+        <div class="pad" id="pad"><div class="dot" id="dot"></div></div>
+        <p class="meta small" data-t="outPadNote"></p>
+      </div>
+    </div>
+  </div>
   <div class="card"><div class="kbd" id="kbd" aria-hidden="true"></div></div>
   <div class="card" id="chordsCard" hidden><b id="chordsTitle"></b><div class="chords" id="chords"></div></div>
   <div class="card">

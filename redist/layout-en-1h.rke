@@ -1,0 +1,203 @@
+rke 1.
+rem 1H 영어 — 1H 자판의 영어, 1H 한글(layout-ko-1h.rke)의 짝. 왼손 여덟 글쇠와 엄지 셋으로 영문·기호·숫자·이동·펑션을 다 친다.
+rem   이 파일은 ops/tools/gen_onehand.py --en 이 만든다 — 고칠 때는 그 표를 고친다.
+rem
+rem   영문(기본 층): 한 줄(q w e r 또는 a s d f) 안의 글쇠를 함께 눌렀다 뗀다. 한 조합 = 한 글자.
+rem     자주 쓰는 글자일수록 쉬운 자리 — e f · t d · a r · o s · i e · n d+f · s w · h s+d · r e+r · d a.
+rem     윗줄 넷을 함께 = 다음 글자 하나에 Shift(대문자). 글자는 실제 글쇠로 나가 Ctrl·Shift 가 얹힌다.
+rem   엄지(어느 층에서나): space 탭 = 띄어쓰기.
+rem     v 를 누른 채: f 영문 · d 기호 · e 숫자 · w 괄호 · s 이동 · d+s 마우스 · a 펑션 (층을 바꿔 둔다)
+rem     b 를 누른 채: f Ctrl · d Shift · s Alt · a Win · r 오른Ctrl · e 오른Shift · w 오른Alt (다음 키 하나에) · q Tab
+rem     space 를 누른 채: f Backspace · d Space · s Enter · a Delete · r Tab · e Esc
+rem   손가락 여덟을 함께 눌렀다 떼면 어느 층에서나 걸어 둔 것을 다 풀고 영문 층으로 돌아간다 (reset).
+rem   한글과 오갈 때는 1H 한글을 쓴다 — 그 안의 영문 층(v+f)이 이 자판과 같다.
+
+name 1H 영어.
+abbrev EN1H.
+license "루브라키 RFC-0007 의 배열. 이 파일의 표기는 루브라키의 것이다.".
+engine none.
+keys qwer asdf vb_.
+
+rem 영문 — 한 줄 안의 조합, 빈도와 손가락 힘으로 놓았다
+chord f    key e,
+      d    key t,
+      r    key a,
+      s    key o,
+      e    key i,
+      df   key n,
+      w    key s,
+      sd   key h,
+      er   key r,
+      a    key d,
+      we   key l,
+      sdf  key c,
+      sf   key u,
+      wer  key m,
+      as   key w,
+      q    key f,
+      wr   key g,
+      asd  key y,
+      ad   key p,
+      asdf key b,
+      asf  key v,
+      af   key k,
+      qe   key j,
+      qwr  key x,
+      qer  key q,
+      qr   key z,
+      qw   text ",",
+      adf  text ".",
+      qwe  text "'",
+      qwer mod shift.
+
+layer gate.
+rem v 를 누른 채 — 층 바꾸기
+chord f  switch base,
+      d  switch sym,
+      s  switch nav,
+      a  switch fn,
+      e  switch num,
+      w  switch brk,
+      ds switch mouse.
+
+layer mods.
+rem b 를 누른 채 — 다음 키 하나에 얹는 수식키, 겹쳐 걸 수 있다
+chord f mod ctrl,
+      d mod shift,
+      s mod alt,
+      a mod win,
+      r mod rctrl,
+      e mod rshift,
+      w mod ralt,
+      q key tab.
+
+layer edit.
+rem space 를 누른 채 — 편집 글쇠
+chord f key back,
+      d text " ",
+      s key enter,
+      a key delete,
+      r key tab,
+      e key esc.
+
+layer sym.
+rem 기호
+chord f   text _,
+      d   text ",",
+      s   text >,
+      r   text -,
+      e   text ".",
+      a   text ;,
+      w   text :,
+      q   text $,
+      fd  text "\"",
+      ds  text <,
+      re  text /,
+      fs  text =,
+      fe  text *,
+      se  text &,
+      sa  text +,
+      ew  text #,
+      fa  text |,
+      da  text "\\",
+      rw  text !,
+      aw  text ~,
+      ra  text ^,
+      fds text "'",
+      dsa text `,
+      rew text ?,
+      fda text %,
+      fsa text @.
+
+layer brk.
+rem 괄호 쌍 — 위 = 여는, 홈 = 닫는
+chord r text (,
+      f text ),
+      e text {,
+      d text },
+      w text [,
+      s text ],
+      q text <,
+      a text >.
+
+layer num.
+rem 숫자
+chord f  text 1,
+      d  text 2,
+      s  text 3,
+      a  text 4,
+      r  text 5,
+      e  text 6,
+      w  text 7,
+      q  text 8,
+      fd text 9,
+      fs text 0.
+
+layer nav.
+rem 이동 — 수식키가 얹힌다(Shift+화살표로 고르기)
+chord e  key up,
+      d  key down,
+      s  key left,
+      f  key right,
+      q  key home,
+      a  key end,
+      w  key pgup,
+      r  key pgdn,
+      fd key delete,
+      sa key insert.
+
+layer mouse.
+rem 마우스 (§15.4) — e d s f 이동 · w r 세로 휠 · q a 가로 휠 · 엄지 space 왼쪽 · b 오른쪽 단추
+chord e  pointer move up 16,
+      d  pointer move down 16,
+      s  pointer move left 16,
+      f  pointer move right 16,
+      ef pointer move up 16 right 16,
+      es pointer move up 16 left 16,
+      df pointer move down 16 right 16,
+      ds pointer move down 16 left 16,
+      _  pointer click left,
+      b  pointer click right,
+      w  pointer wheel up 1,
+      r  pointer wheel down 1,
+      q  pointer wheel left 1,
+      a  pointer wheel right 1.
+rem 누르고 있으면 계속 (가속)
+hold e  pointer move up 1,
+     d  pointer move down 1,
+     s  pointer move left 1,
+     f  pointer move right 1,
+     ef pointer move up 1 right 1,
+     es pointer move up 1 left 1,
+     df pointer move down 1 right 1,
+     ds pointer move down 1 left 1,
+     w  pointer wheel up 1,
+     r  pointer wheel down 1,
+     q  pointer wheel left 1,
+     a  pointer wheel right 1.
+
+layer fn.
+rem 펑션
+chord q  key f1,
+      w  key f2,
+      e  key f3,
+      r  key f4,
+      a  key f5,
+      s  key f6,
+      d  key f7,
+      f  key f8,
+      qw key f9,
+      we key f10,
+      er key f11,
+      as key f12.
+
+rem 엄지와 제자리 — 어느 층에서나
+layer base gate mods edit sym brk num nav mouse fn.
+hold v momentary gate,
+     b momentary mods,
+     _ momentary edit.
+chord qwerasdf reset.
+layer base gate mods edit sym brk num nav fn.
+chord _ text " ".
+rem 마우스 층의 엄지 space 탭은 왼쪽 단추 (위에 적었다)
+layer base.
