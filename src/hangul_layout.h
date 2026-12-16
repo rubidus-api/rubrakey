@@ -11,10 +11,10 @@
 
 #define HL_MAX_COMBINE 256
 
-typedef struct {
-    JamoType type;      // JAMO_CHO / JAMO_JUNG / JAMO_JONG
-    int a, b;           // 입력된 두 자모 인덱스
-    int result;         // 결합 결과 인덱스
+typedef struct {                // 4 B (RFC-0026 §5): 인덱스는 모두 28 보다 작다
+    unsigned char type;         // JAMO_CHO / JAMO_JUNG / JAMO_JONG
+    unsigned char a, b;         // 입력된 두 자모 인덱스
+    unsigned char result;       // 결합 결과 인덱스
 } HangulCombine;
 
 // 조합 모델 (RFC-0016 P2) — Composition = sebeol | dubeol
@@ -53,6 +53,9 @@ typedef struct HangulLayout {
     int combineCount;
     HangulGuarded guarded[HL_MAX_GUARDED];   // 적은 차례대로 본다 — 처음 맞는 줄이 이긴다
     int guardedCount;
+    // 오토마타 밖의 그냥 글자 (`char`, B27 — 세벌식 390 의 윗글쇠 숫자). 낱자 글쇠가 아닌 글쇠가 이 글자를 낸다:
+    //   조합 중인 음절을 확정하고 글자를 넣는다. 0 = 없음.
+    wchar_t chars[128];
     // 앞단 조합 (RFC-0007, v4 `engine hangul` + chord). 여러 글쇠를 함께 눌러 낸 `symbol` 이 이 자판의
     //   오토마타로 들어간다 — 낱자 글자("ㄱ")는 그 낱자로, ASCII 글자는 이 자판의 글쇠로 읽는다.
     //   ChordLayout* (chord_layout.h). 없으면 NULL. HangulLayout_Free 가 함께 푼다.

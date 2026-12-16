@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'">
+<title>루브라키 타자 연습장</title>
+<link rel="stylesheet" href="play.css">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+</head>
+<body>
+<header><div class="bar">
+  <a class="brand" href="../" data-home data-t="title">루브라키 타자 연습장</a>
+  <nav>
+    <a href="index.html" aria-current="page" data-t="navBuiltin">기본 자판</a>
+    <a href="custom.html" data-t="navCustom">내 자판</a>
+    <a href="../" data-home data-t="navManual">루브라키 홈</a>
+  </nav>
+  <div class="lang"><button type="button" data-lang="ko">한국어</button> <button type="button" data-lang="en">English</button></div>
+</div></header>
+<main>
+  <p class="lead" data-t="leadBuiltin"></p>
+  <div class="card">
+    <div class="row">
+      <label class="inline"><span data-t="layout">자판</span> <select id="pick"></select></label>
+      <button type="button" id="skip" data-t="skip">다른 문장</button>
+    </div>
+    <div class="meta" id="info"></div>
+  </div>
+  <div class="card practice" id="practice" tabindex="0" role="textbox" aria-multiline="false" aria-describedby="hint">
+    <div class="target" id="target" aria-live="polite"></div>
+    <div class="typed" id="typed"></div>
+    <div class="hint" id="hint"></div>
+    <div class="stats">
+      <span><span data-t="speed">속도</span> <b id="speed">0</b> <span data-t="perMin">자/분</span></span>
+      <span><span data-t="accuracy">정확도</span> <b id="acc">—</b></span>
+      <span><span data-t="lines">마친 줄</span> <b id="done">0</b></span>
+      <span id="layerBox" hidden><span data-t="layer">층</span> <span class="badge" id="layer"></span></span>
+    </div>
+    <div class="flash" id="flash"></div>
+    <div class="cover" data-t="focus">여기를 누르고 치세요</div>
+  </div>
+  <div class="card"><div class="kbd" id="kbd" aria-hidden="true"></div></div>
+  <div class="card" id="chordsCard" hidden><b id="chordsTitle"></b><div class="chords" id="chords"></div></div>
+  <div class="card">
+    <details><summary data-t="mine">내 문장으로 연습</summary>
+      <p class="meta" data-t="mineHelp"></p>
+      <textarea id="mine" class="full" rows="4"></textarea>
+    </details>
+  </div>
+</main>
+<footer>
+  <p data-t="privacy"></p>
+  <p data-t="engineNote"></p>
+  <p><a href="https://github.com/rubidus-api/rubrakey" data-t="source">루브라키 저장소</a> · <a href="https://github.com/rubidus-api/rubrakey/blob/main/rke-format.md" data-t="format">.rke 형식</a></p>
+</footer>
+<script src="rke.js"></script>
+<script src="layouts.js"></script>
+<script src="play.js"></script>
+<script src="index.js"></script>
+</body>
+</html>

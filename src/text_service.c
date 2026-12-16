@@ -1496,6 +1496,8 @@ static HRESULT STDMETHODCALLTYPE KES_OnTestKeyDown(ITfKeyEventSink *pThis, ITfCo
                 jt = hl ? hl->keymap[(int)qc].type : Layout_MapKeyToJamo(qc, layout->kbdVariant).type;
             if (hl && hl->chord && qc > 0 && qc < 128 && ((const ChordLayout*)hl->chord)->keyBit[(int)qc] >= 0)
                 jt = JAMO_CHO;                  // 앞단 조합의 글쇠 (RFC-0007) — 자모를 내는 것은 조합이다
+            if (jt == JAMO_NONE && hl && qc > 0 && qc < 128 && hl->chars[(int)qc])
+                jt = JAMO_CHO;                  // 그냥 글자 글쇠 (B27) — OnKeyDown 이 글자를 넣는다
             if (jt != JAMO_NONE) {
                 if (pfEaten) *pfEaten = TRUE;   // 자모 키만 소비 (자판별로 판정)
             }
@@ -2140,6 +2142,32 @@ static HRESULT STDMETHODCALLTYPE KES_OnKeyDown(ITfKeyEventSink *pThis, ITfContex
                         OutputResultSeq(obj, pic, redraw, FALSE);
                     }
                 }
+                goto kd_done;
+            } else if (hl && keyChar > 0 && keyChar < 128 && hl->chars[(int)keyChar]) {
+                // 그냥 글자 (`char`, B27 — 세벌식 390 의 윗글쇠 숫자): 조합 중인 음절을 확정하고 그 글자를 넣는다.
+                //   음절과 글자를 한 번의 삽입으로 — 아래 스페이스 경계와 같은 까닭(재전달 경합이 없다).
+                wchar_t ch = hl->chars[(int)keyChar];
+                if (obj->fsm.state != STATE_EMPTY) {
+                    wchar_t c = Fsm_Flush(&obj->fsm);
+                    RbkDiag("FLUSH+CHAR commit=U+%04X char=U+%04X", (unsigned)c, (unsigned)ch);
+                    if (RbkComp_IsActive(obj)) {
+                        wchar_t one[2] = { ch, L'\0' };
+                        RbkComp_Finalize(obj);
+                        CommitText(obj, pic, one);
+                    } else {
+                        wchar_t buf[3]; int n = 0;
+                        if (c) buf[n++] = c;
+                        buf[n++] = ch; buf[n] = L'\0';
+                        CommitText(obj, pic, buf);
+                    }
+                    obj->prevChipValid = FALSE; obj->chipPendingAdv = 0;
+                    PreeditOverlay_Hide();
+                } else {
+                    FsmResult res = {0};
+                    res.commitChar = ch;
+                    OutputResult(obj, pic, res, FALSE);
+                }
+                if (pfEaten) *pfEaten = TRUE;
                 goto kd_done;
             } else if (!IsModifierOrLock(wParam) && obj->fsm.state != STATE_EMPTY) {
                 // [실험] 스페이스 경계: 확정 음절+공백을 '한 번의 삽입'으로 처리(재전달 없음).

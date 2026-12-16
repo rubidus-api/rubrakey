@@ -545,7 +545,7 @@ HRESULT UnregisterCategories(void)
   `rd /s /q` 는 다음 로그인 때 새 설치를 통째로 지운다.
 - **정리 도구는 제 것이 아닌 폴더의 흔한 이름을 지우면 안 된다.** zip 등록은 `C:\Tools` 나 소스 저장소의 `dist` 에도 있을 수 있다.
   파일 목록을 둘로 나눈다: 이름만으로 제 것이 분명한 것(`rubrakey*.dll/.exe/…`)은 어디서든 지우고, zip 이 함께 두는 흔한 이름(`README.md`,
-  `LICENSE`, `install.bat`, `example*.jmt` …)은 폴더 이름이 제품의 꼴(`RubraKey`, 또는 zip 이 풀리는 `rubrakey-<판>\` — 판은 숫자·점·줄뿐)이고 **그 안에 프로그램이 있을
+  `LICENSE`, `install.bat`, `example*.rke` …)은 폴더 이름이 제품의 꼴(`RubraKey`, 또는 zip 이 풀리는 `rubrakey-<판>\` — 판은 숫자·점·줄뿐)이고 **그 안에 프로그램이 있을
   때만** 지운다. "rubrakey 으로 시작"이라는 접두 검사는 `rubrakey_ime`·`rubrakey-notes` 같은 소스 저장소·메모 폴더도 통과시킨다.
   `*.txt` 를 이름이 분명한 것으로 치지도 마라(`rubrakey-todo.txt` 는 남의 메모다). 아니면 파일을 남기고 기록에 적는다.
 - **등록 경로가 옮겨진 뒤에는** 입력 표시기가 탐색기를 다시 시작하거나 다시 로그인할 때까지 캐시된 아이콘(또는
@@ -3004,8 +3004,8 @@ SetNamedSecurityInfoW(dir, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL
 | 앱 클래스별 주입 (§13.1)·EDIT 선택 연산 (§13.4) | `src/edit_session.c`의 `EditCtl_*`/`CommitText`, `text_service.c` |
 | 유령 키 자가치유 (§13.5)·리셋 진입점 (§13.7) | `src/chord.c`, `src/chord_layout.c`, `text_service.c`의 `ResetComposition` |
 | 코드포인트 입력 팝업 (문자명 표시) | `src/code_input.c` |
-| 관리 앱 (`.jmt` 편집/검증/설정/TSF 없는 입력 테스트) | `src/tray_app.c` |
-| `.jmt` 로더 + 파싱 진단 (`KlayDiag`) — 도구 전용, 입력기 DLL 에는 없다 | `src/klay.c`, `src/hangul_parse.c`, `src/chord_parse.c`, `src/seq_parse.c` |
+| 관리 앱 (`.rke` 편집/검증/변환/설정/TSF 없는 입력 테스트) | `src/tray_app.c` |
+| `.rke` 로더(`src/rke_parse.c` → `src/lowlay_*`)와 쓰개(`src/rke_write.c`), `--convert` 만 쓰는 옛 `.jmt` 읽개, 파싱 진단(`KlayDiag`) — 도구 전용, 입력기 DLL 에는 없다 | `src/klay.c`, `src/rke_parse.c`, `src/rke_write.c`, `src/lowlay_build.c`, `src/hangul_parse.c`, `src/chord_parse.c`, `src/seq_parse.c` |
 | 입력기가 쓰는 자판 런타임 | `src/hangul_layout.c`, `src/chord_layout.c`, `src/seq_layout.c` |
 | 사전 파일: 컴파일러(도구에만)와 읽기 전용 매핑 로더 | `src/jdict_build.c`, `src/jdict.c` |
 | 구운 자판: 컴파일러(도구에만)와 입력기가 쓰는 읽개 | `src/jlay_build.c`, `src/jlay.c` |

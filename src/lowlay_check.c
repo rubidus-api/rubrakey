@@ -13,6 +13,8 @@ static const wchar_t *const kHeads[] = {
     L"layout", L"engine", L"requires", L"pipeline", L"dictionary", L"chordterm",
     L"guard", L"store", L"var", L"keys", L"combine", L"holdterm", L"holdpolicy", L"moachigi",
     L"key", L"map", L"chord", L"hold", L"behavior", L"layer", L"macro", L"group",
+    // 사전 자판(engine dict)의 설정 (RFC-0026 P2s) — 값의 뜻은 seq_parse.c 의 SeqLayout_Set 한 곳에서 본다
+    L"candidates", L"convertkey", L"onunmatched", L"chinese", L"japanese", L"connection", L"tones", L"scheme",
     NULL
 };
 // 가드에서 물을 수 있는 상태 이름 (RFC-0018 §3.3)
@@ -207,6 +209,12 @@ static bool CheckForm(const LowForm *f, LowCheckResult *r, KlayDiag *diag, bool 
             else lstrcpynW(r->abbrev, a2->tok.str, 8);
         } else if (!IsTokKind(a2, LOW_STR)) {
             CHK_ERR(f, L"E-LOW-SHAPE", L"this layout field takes a string", NULL);
+        } else {
+            wchar_t *dst = !wcscmp(what, L"author") ? r->author : !wcscmp(what, L"license") ? r->license
+                         : !wcscmp(what, L"version") ? r->version : r->description;
+            size_t cap = !wcscmp(what, L"author") ? 128 : !wcscmp(what, L"version") ? 32 : 160;
+            if (wcslen(a2->tok.str) >= cap) CHK_ERR(f, L"E-LOW-SHAPE", L"this layout field is too long", NULL);
+            else lstrcpynW(dst, a2->tok.str, (int)cap);
         }
         return ok;
     }
@@ -228,6 +236,19 @@ static bool CheckForm(const LowForm *f, LowCheckResult *r, KlayDiag *diag, bool 
     }
     if (!wcscmp(head, L"dictionary")) {
         if (n != 2 || !IsTokKind(a1, LOW_STR)) CHK_ERR(f, L"E-LOW-SHAPE", L"dictionary takes a file name string", NULL);
+        return ok;
+    }
+    if (!wcscmp(head, L"candidates") || !wcscmp(head, L"convertkey") || !wcscmp(head, L"onunmatched") || !wcscmp(head, L"chinese")
+        || !wcscmp(head, L"connection") || !wcscmp(head, L"tones")) {
+        if (n != 2 || !IsTokKind(a1, LOW_STR)) CHK_ERR(f, L"E-LOW-SHAPE", L"this setting takes one word", NULL);
+        return ok;
+    }
+    if (!wcscmp(head, L"japanese")) {
+        if (n != 1) CHK_ERR(f, L"E-LOW-SHAPE", L"japanese takes nothing", NULL);
+        return ok;
+    }
+    if (!wcscmp(head, L"scheme")) {
+        if (n != 3 || !IsTokKind(a1, LOW_STR) || !IsTokKind(&f->items[2], LOW_STR)) CHK_ERR(f, L"E-LOW-SHAPE", L"a scheme is a name and a key table", NULL);
         return ok;
     }
     if (!wcscmp(head, L"chordterm") || !wcscmp(head, L"holdterm")) {

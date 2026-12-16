@@ -1,4 +1,4 @@
-// jlay_build.c — 자판 원본(.jmt)을 텍스트 로더로 읽어 검사하고, 이진(.jmb)으로 굽는다.
+// jlay_build.c — 자판 원본(.rke)을 텍스트 로더로 읽어 검사하고, 이진(.rkk)으로 굽는다 (RFC-0026).
 //   구조체를 그대로 덤프하지 않는다: 고정폭 리틀엔디안으로 **필드마다** 적어, x64 와 x86 이
 //   같은 파일을 읽고 구조체가 바뀌어도 파일 판으로 다룰 수 있게 한다 (RFC-0016 P5b-2).
 #include "jlay_build.h"
@@ -45,76 +45,83 @@ static void PutStr(Buf *b, const wchar_t *s) {
     for (size_t i = 0; i < n; i++) Put16(b, (unsigned)(unsigned short)s[i]);
 }
 
-// ── 종류별 본문 ────────────────────────────────────────────────────────────────────
+// ── 종류별 본문 (RFC-0026 §5: 쓰는 칸만, 바이트 단위로) ──────────────────────────
 static void WriteStatic(Buf *b, const LayoutConfig *lc) {
-    for (int i = 0; i < 256; i++) Put16(b, (unsigned)(unsigned short)lc->charMap[i]);
+    unsigned n = 0;
+    for (int i = 0; i < 256; i++) if (lc->charMap[i]) n++;
+    Put16(b, n);                                       // 글자가 있는 글쇠만: (글쇠 u8, 글자 u16)
+    for (int i = 0; i < 256; i++)
+        if (lc->charMap[i]) { Put8(b, (unsigned)i); Put16(b, (unsigned)(unsigned short)lc->charMap[i]); }
 }
 static void WriteChord(Buf *b, const ChordLayout *cl);   // 아래 — 한글 자판의 앞단도 같은 표를 쓴다
 static void WriteHangul(Buf *b, const HangulLayout *hl) {
     PutStr(b, hl->name);
-    Put32(b, (unsigned)hl->moachigi);
-    Put32(b, (unsigned)hl->composition);
+    Put8(b, (unsigned)hl->moachigi);
+    Put8(b, (unsigned)hl->composition);
+    unsigned n = 0;
+    for (int i = 0; i < 128; i++) if (hl->keymap[i].type != JAMO_NONE) n++;
+    Put8(b, n);                                        // 낱자를 내는 글쇠만: (글쇠, 자리, 번호)
     for (int i = 0; i < 128; i++) {
-        Put16(b, (unsigned)hl->keymap[i].type);
-        Put16(b, (unsigned)(unsigned short)(short)hl->keymap[i].index);
+        if (hl->keymap[i].type == JAMO_NONE) continue;
+        Put8(b, (unsigned)i); Put8(b, (unsigned)hl->keymap[i].type); Put8(b, (unsigned)hl->keymap[i].index);
     }
-    Put32(b, (unsigned)hl->combineCount);
+    Put16(b, (unsigned)hl->combineCount);
     for (int i = 0; i < hl->combineCount; i++) {
-        Put16(b, (unsigned)hl->combines[i].type);
-        Put16(b, (unsigned)(unsigned short)(short)hl->combines[i].a);
-        Put16(b, (unsigned)(unsigned short)(short)hl->combines[i].b);
-        Put16(b, (unsigned)(unsigned short)(short)hl->combines[i].result);
+        const HangulCombine *c = &hl->combines[i];
+        Put8(b, c->type); Put8(b, c->a); Put8(b, c->b); Put8(b, c->result);
     }
-    // 가드 붙은 글쇠 (5판, RFC-0018 §3.6) — 조건은 이미 후위 프로그램으로 구워져 있다.
-    Put32(b, (unsigned)hl->guardedCount);
+    // 가드 붙은 글쇠 (RFC-0018 §3.6) — 조건은 이미 후위 프로그램으로 구워져 있다. 쓴 길이만 적는다.
+    Put8(b, (unsigned)hl->guardedCount);
     for (int i = 0; i < hl->guardedCount; i++) {
         const HangulGuarded *g = &hl->guarded[i];
-        Put16(b, (unsigned)g->key);
-        Put16(b, (unsigned)g->r.type);
-        Put16(b, (unsigned)(unsigned short)(short)g->r.index);
-        Put16(b, (unsigned)g->len);
-        for (int k = 0; k < HL_GUARD_CODE; k++) Put16(b, (unsigned)(k < g->len ? g->code[k] : 0));
+        Put8(b, (unsigned)g->key); Put8(b, (unsigned)g->r.type); Put8(b, (unsigned)g->r.index);
+        Put8(b, (unsigned)g->len);
+        for (int k = 0; k < g->len; k++) Put8(b, g->code[k]);
     }
-    Put32(b, hl->chord ? 1u : 0u);                     // 앞단 조합이 있는가 (6판, RFC-0007)
+    unsigned nc = 0;                                   // 그냥 글자 (B27)
+    for (int i = 0; i < 128; i++) if (hl->chars[i]) nc++;
+    Put8(b, nc);
+    for (int i = 0; i < 128; i++) if (hl->chars[i]) { Put8(b, (unsigned)i); Put16(b, (unsigned)(unsigned short)hl->chars[i]); }
+    Put8(b, hl->chord ? 1u : 0u);                      // 앞단 조합이 있는가 (RFC-0007)
     if (hl->chord) WriteChord(b, (const ChordLayout *)hl->chord);
 }
 static void WriteChord(Buf *b, const ChordLayout *cl) {
     PutStr(b, cl->name);
-    Put32(b, (unsigned)cl->v3);
-    Put32(b, (unsigned)cl->comboTermMs);
-    Put32(b, (unsigned)cl->holdTermMs);
-    Put32(b, (unsigned)cl->holdPolicy);
-    for (int i = 0; i < 128; i++) Put16(b, (unsigned)(unsigned short)(short)cl->keyBit[i]);
-    Put32(b, (unsigned)cl->layerCount);
+    Put8(b, (unsigned)cl->v3);
+    Put16(b, (unsigned)cl->comboTermMs);
+    Put16(b, (unsigned)cl->holdTermMs);
+    Put8(b, (unsigned)cl->holdPolicy);
+    unsigned nk = 0;
+    for (int i = 0; i < 128; i++) if (cl->keyBit[i] >= 0) nk++;
+    Put8(b, nk);                                       // 조합 글쇠만: (글쇠, 비트)
+    for (int i = 0; i < 128; i++) if (cl->keyBit[i] >= 0) { Put8(b, (unsigned)i); Put8(b, (unsigned)cl->keyBit[i]); }
+    Put8(b, (unsigned)cl->layerCount);
     for (int i = 0; i < cl->layerCount; i++) PutStr(b, cl->layerNames[i]);
-    Put32(b, (unsigned)cl->macroCount);
+    Put8(b, (unsigned)cl->macroCount);
     for (int i = 0; i < cl->macroCount; i++) {
         PutStr(b, cl->macros[i].name);
-        Put32(b, (unsigned)cl->macros[i].first);
-        Put32(b, (unsigned)cl->macros[i].count);
+        Put8(b, (unsigned)cl->macros[i].first);
+        Put8(b, (unsigned)cl->macros[i].count);
     }
-    Put32(b, (unsigned)cl->stepCount);
-    for (int i = 0; i < cl->stepCount; i++) {
+    Put8(b, (unsigned)cl->stepCount);
+    for (int i = 0; i < cl->stepCount; i++) {          // 10 B
         const ChordMacroStep *s = &cl->steps[i];
-        Put8(b, s->kind);
-        Put32(b, (unsigned)s->vk); Put32(b, (unsigned)s->mod);
-        Put32(b, (unsigned)s->p1); Put32(b, (unsigned)s->p2); Put32(b, (unsigned)s->prof);
-        Put16(b, s->textOff); Put16(b, s->textLen);
+        Put8(b, s->kind); Put8(b, s->vk); Put8(b, s->mod); Put8(b, (unsigned)(unsigned char)s->prof);
+        Put16(b, (unsigned)(unsigned short)s->p1); Put16(b, (unsigned)(unsigned short)s->p2);
+        Put16(b, s->text);
     }
-    Put32(b, (unsigned)cl->macroTextLen);
-    for (int i = 0; i < cl->macroTextLen; i++) Put16(b, (unsigned)(unsigned short)cl->macroText[i]);
-    Put32(b, (unsigned)cl->chordCount);
-    for (int i = 0; i < cl->chordCount; i++) {
+    Put16(b, (unsigned)cl->textLen);                   // 글자 풀 — 조합과 매크로가 함께 쓴다
+    for (int i = 0; i < cl->textLen; i++) Put16(b, (unsigned)(unsigned short)cl->text[i]);
+    Put16(b, (unsigned)cl->chordCount);
+    for (int i = 0; i < cl->chordCount; i++) {         // 17 B, 층 순서 (ChordLayout_Finish)
         const ChordEntry *e = &cl->chords[i];
         Put32(b, e->mask);
-        Put32(b, (unsigned)e->layer);
-        Put32(b, (unsigned)e->isHold);
-        Put32(b, (unsigned)e->act);
-        PutStr(b, e->text);
-        Put32(b, (unsigned)e->vk); Put32(b, (unsigned)e->keyExt); Put32(b, (unsigned)e->mod);
-        Put32(b, (unsigned)e->targetLayer);
-        Put32(b, (unsigned)e->p1); Put32(b, (unsigned)e->p2); Put32(b, (unsigned)e->prof);
-        Put32(b, (unsigned)e->holdOneshot);   // 판 4: Hold 에 건 원샷인가 (momentary 와 구분)
+        Put8(b, (unsigned)e->layer);
+        Put8(b, (unsigned)(e->isHold | (e->holdOneshot << 1) | (e->keyExt << 2)));
+        Put8(b, e->act); Put8(b, e->vk); Put8(b, e->mod);
+        Put8(b, (unsigned)(unsigned char)e->targetLayer); Put8(b, (unsigned)(unsigned char)e->prof);
+        Put16(b, (unsigned)(unsigned short)e->p1); Put16(b, (unsigned)(unsigned short)e->p2);
+        Put16(b, e->text);
     }
 }
 static void WriteSeq(Buf *b, const SeqLayout *sl) {
@@ -129,7 +136,7 @@ static void WriteSeq(Buf *b, const SeqLayout *sl) {
     PutStr(b, sl->toneFile);                           // 판 9: 성조 병음 사전 (없으면 빈 문자열)
     Put32(b, (unsigned)sl->ja);                        // 판 10: 일본어 방식
     PutStr(b, sl->connFile);                           // 판 11: 연결 비용 표 (없으면 빈 문자열, RFC-0022)
-    Put32(b, sl->chord ? 1u : 0u);                     // 앞단 조합 인식기가 있는가 (§6.3)
+    Put8(b, sl->chord ? 1u : 0u);                      // 앞단 조합 인식기가 있는가 (§6.3)
     if (sl->chord) WriteChord(b, (const ChordLayout *)sl->chord);
 }
 
@@ -154,7 +161,7 @@ bool JLay_Build(const wchar_t *srcPath, const wchar_t *outPath, KlayDiag *diag) 
     Buf b = {0};
     PutStr(&b, lc.name ? lc.name : L"");
     PutStr(&b, lc.abbrev);
-    Put32(&b, (unsigned)lc.kbdVariant);
+    Put8(&b, (unsigned)lc.kbdVariant);
     switch (lc.type) {
         case LAYOUT_TYPE_PASSTHROUGH:
         case LAYOUT_TYPE_STATIC_MAP:    WriteStatic(&b, &lc); break;
@@ -203,41 +210,41 @@ bool JLay_Build(const wchar_t *srcPath, const wchar_t *outPath, KlayDiag *diag) 
     return true;
 }
 
-// 같은 원본의 옛 판 산출물(`x.jmb`, `x.v<k>.jmb`)을 지운다 — 바로 앞 판 하나는 남긴다. 업그레이드 뒤에도 열려 있던
+// 같은 원본의 옛 판 산출물(`x.v<k>.rkk`)을 지운다 — 바로 앞 판 하나는 남긴다. 업그레이드 뒤에도 열려 있던
 //   앱의 옛 DLL 이 그것을 읽는다(그 앱이 닫힐 때까지). 그보다 오래된 판은 읽을 DLL 이 남아 있을 리 없다.
 //   구운 파일은 매핑하지 않고 통째로 읽으므로(jlay.c) 쓰는 중에도 지울 수 있다. 실패는 무시한다.
 static void PruneOldBuilds(const wchar_t *src) {
     size_t n = wcslen(src);
     if (n < 5 || n + 16 >= MAX_PATH) return;
     wchar_t pat[MAX_PATH], dir[MAX_PATH];
-    _snwprintf(pat, MAX_PATH, L"%.*ls*.jmb", (int)(n - 4), src);
+    _snwprintf(pat, MAX_PATH, L"%.*ls*.rkk", (int)(n - 4), src);
     pat[MAX_PATH - 1] = L'\0';
     lstrcpynW(dir, src, MAX_PATH);
     wchar_t *slash = wcsrchr(dir, L'\\');
     if (!slash) return;
     slash[1] = L'\0';
     const wchar_t *base = src + (slash + 1 - dir);
-    size_t bn = wcslen(base) - 4;                      // "x" (".jmt" 를 뺀 이름)
+    size_t bn = wcslen(base) - 4;                      // "x" (".rke" 를 뺀 이름)
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW(pat, &fd);
     if (h == INVALID_HANDLE_VALUE) return;
     do {
-        // 정확히 "x.jmb" 이거나 "x.v<숫자>.jmb" 인 것만 — "x-other.jmb" 같은 남의 파일은 건드리지 않는다
+        // 정확히 "x.v<숫자>.rkk" 인 것만 — "x-other.rkk" 같은 남의 파일은 건드리지 않는다
         const wchar_t *nm = fd.cFileName;
         if (_wcsnicmp(nm, base, bn) != 0) continue;
         const wchar_t *t = nm + bn;
-        bool ours = !_wcsicmp(t, L".jmb");
-        if (!ours && (t[0] == L'.' && (t[1] == L'v' || t[1] == L'V') && t[2] >= L'0' && t[2] <= L'9')) {
+        bool ours = false;
+        if (t[0] == L'.' && (t[1] == L'v' || t[1] == L'V') && t[2] >= L'0' && t[2] <= L'9') {
             const wchar_t *q = t + 2;
             while (*q >= L'0' && *q <= L'9') q++;
-            ours = !_wcsicmp(q, L".jmb");
+            ours = !_wcsicmp(q, L".rkk");
         }
         if (!ours) continue;
         wchar_t full[MAX_PATH];
         _snwprintf(full, MAX_PATH, L"%ls%ls", dir, nm);
         full[MAX_PATH - 1] = L'\0';
         unsigned fv = JLay_FileFormat(full);
-        if (fv + 1 < (unsigned)JLAY_FORMAT_VERSION) _wremove(full);   // 두 판 이상 묵은 것
+        if (fv && fv + 1 < (unsigned)JLAY_FORMAT_VERSION) _wremove(full);   // 두 판 이상 묵은 것 (0 = 우리 파일이 아니다)
     } while (FindNextFileW(h, &fd));
     FindClose(h);
 }
@@ -247,7 +254,7 @@ bool JLay_BuildDir(const wchar_t *dir, int *built, int *failed) {
     if (failed) *failed = 0;
     if (!dir || !dir[0]) return false;
     wchar_t pat[MAX_PATH];
-    _snwprintf(pat, MAX_PATH, L"%ls\\*.jmt", dir);
+    _snwprintf(pat, MAX_PATH, L"%ls\\*.rke", dir);   // 옛 .jmt 는 굽지 않는다 (RFC-0026 D2 — rubrakey --convert 로 옮긴다)
     pat[MAX_PATH - 1] = L'\0';
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW(pat, &fd);
@@ -256,7 +263,7 @@ bool JLay_BuildDir(const wchar_t *dir, int *built, int *failed) {
         wchar_t src[MAX_PATH], out[MAX_PATH];
         _snwprintf(src, MAX_PATH, L"%ls\\%ls", dir, fd.cFileName);
         src[MAX_PATH - 1] = L'\0';
-        if (!JLay_BuiltPath(src, out, MAX_PATH)) continue;   // x.v<판>.jmb — 판마다 따로 (옛 DLL 의 파일을 안 덮는다)
+        if (!JLay_BuiltPath(src, out, MAX_PATH)) continue;   // x.v<판>.rkk — 판마다 따로 (옛 DLL 의 파일을 안 덮는다)
         PruneOldBuilds(src);
         if (!JLay_IsStale(out, src)) continue;         // 이미 성한 산출물이 있으면 그대로 둔다
         KlayDiag d;

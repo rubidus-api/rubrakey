@@ -2,6 +2,8 @@
 //   여기서 하는 일은 셋이다: 파일을 읽고, 폼을 훑어 표를 채우고, 자모 글자를 번호로 바꾼다.
 //   자리(초·중·종)를 못 박는 것은 세 벌 자판이고, 두 벌 자판은 낱자만 말한다 — 배치는 오토마타가 한다.
 #include "lowlay_build.h"
+#include "seq_layout.h"
+#include "rke_parse.h"
 #include "lowlay_parse.h"
 #include "lowlay_expr.h"
 #include "chord_layout.h"
@@ -90,6 +92,7 @@ static const wchar_t *Arg1Name(const LowForm *f) {
 
 bool LowBuild_IsV4(const wchar_t *src) {
     if (!src) return false;
+    if (Rke_Is(src)) return true;                    // .rke (RFC-0026) — 같은 의미 단계를 쓴다
     for (const wchar_t *p = src; *p; ) {
         while (*p == L' ' || *p == L'\t') p++;
         if (!wcsncmp(p, L"layout ", 7) || !wcsncmp(p, L"layout\t", 7)) return true;
@@ -149,7 +152,23 @@ bool LowBuild_Hangul(const LowTree *t, const LowCheckResult *c, HangulLayout *ou
             bool jamoKind = !wcscmp(kind, L"jamo");
             if (ty != JAMO_NONE) sawSlot = true;
             if (jamoKind) sawJamo = true;
-            if (ty == JAMO_NONE && !jamoKind) continue;    // map char 는 한글 자판에서 글쇠를 잡지 않는다
+            if (ty == JAMO_NONE && !jamoKind) {            // map char: 오토마타 밖의 그냥 글자 (B27)
+                if (codeLen > 0) { Err(diag, f, L"E-JMT-V4-GUARD", L"a char line takes no guard", NULL); ok = false; continue; }
+                for (int e = 0; e < f->nKids; e++) {
+                    const LowForm *kid = f->kids[e];
+                    if (kid->nItems != 2) continue;
+                    const LowTok *key = &kid->items[0].tok, *val = &kid->items[1].tok;
+                    if (key->kind != LOW_STR || key->strLen != 1 || val->kind != LOW_STR || val->strLen != 1) {
+                        Err(diag, kid, L"E-JMT-V4-KEY", L"a char entry maps one character to one character", NULL);
+                        ok = false;
+                        continue;
+                    }
+                    int k = (int)key->str[0];
+                    if (k < 33 || k > 126) { Err(diag, kid, L"E-JMT-ASCII", L"key must be an ASCII character", NULL); ok = false; continue; }
+                    out->chars[k] = val->str[0];
+                }
+                continue;
+            }
 
             for (int e = 0; e < f->nKids; e++) {
                 const LowForm *kid = f->kids[e];
@@ -219,6 +238,19 @@ bool LowBuild_Hangul(const LowTree *t, const LowCheckResult *c, HangulLayout *ou
         if (!wcscmp(head, L"moachigi")) out->moachigi = 1;
     }
 
+    for (int k = 0; k < 128; k++) {                    // 한 글쇠는 낱자이거나 글자다 — 둘 다면 어느 쪽인지 말하지 않는다
+        if (!out->chars[k]) continue;
+        if (out->keymap[k].type != JAMO_NONE) {
+            wchar_t msg[96];
+            swprintf(msg, 96, L"key '%lc' gives a jamo and a char", (wint_t)k);
+            Err(diag, NULL, L"E-JMT-V4-KEY", msg, L"a key is either a jamo key or a char key");
+            ok = false;
+        } else if (out->moachigi) {
+            Err(diag, NULL, L"E-JMT-V4-MIX", L"a moachigi layout takes no char keys", NULL);
+            ok = false;
+            break;
+        }
+    }
     if (sawJamo && sawSlot) {
         Err(diag, NULL, L"E-JMT-V4-MIX", L"a layout is either two-set (map jamo) or three-set (map cho/mid/jong)",
             L"two-set layouts do not say the slot - the automaton decides it");
@@ -230,18 +262,9 @@ bool LowBuild_Hangul(const LowTree *t, const LowCheckResult *c, HangulLayout *ou
 }
 
 // ── 조합표 (프로세스 힙 — ChordLayout_Free·HangulLayout_Free 가 HeapFree 로 푼다) ──────────────
-static ChordLayout *NewChordTable(void) {
-    return (ChordLayout*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(ChordLayout));
-}
-// 실제 조합 수만큼만 남긴다 — chords[] 전체는 2MB 가 넘고, 그걸 모든 호스트 프로세스가 진다 (jlay.c 와 같다).
-static ChordLayout *ShrinkChordTable(ChordLayout *cl) {
-    size_t need = offsetof(ChordLayout, chords) + (size_t)cl->chordCount * sizeof(ChordEntry);
-    ChordLayout *shrunk = (ChordLayout*)HeapAlloc(GetProcessHeap(), 0, need);
-    if (!shrunk) return cl;
-    memcpy(shrunk, cl, need);
-    HeapFree(GetProcessHeap(), 0, cl);
-    return shrunk;
-}
+static ChordLayout *NewChordTable(void) { return ChordLayout_New(CL_MAX_CHORDS); }
+// 층 순서로 놓고 실제 조합 수만큼만 남긴다 (RFC-0026 §5)
+static ChordLayout *ShrinkChordTable(ChordLayout *cl) { return ChordLayout_Finish(cl); }
 
 // 한글 자판에 앞단 조합을 붙인다 (RFC-0007). `symbol` 의 글자마다 오토마타가 알아듣는 것인지 본다:
 //   낱자 글자(ㄱ·ㅏ·ㄲ·ㅘ …)는 두 벌 낱자로 들어간다 — 자리는 오토마타가 정하므로 자판은 두 벌이 된다.
@@ -260,7 +283,7 @@ static bool AttachChordFront(HangulLayout *hl, ChordLayout *cl, KlayDiag *diag) 
     for (int i = 0; i < cl->chordCount; i++) {
         const ChordEntry *e = &cl->chords[i];
         if (e->act != CA_SYMBOL) continue;
-        for (const wchar_t *p = e->text; *p; p++) {
+        for (const wchar_t *p = ChordLayout_Text(cl, e->text); *p; p++) {
             if (IndexOf(kCho, *p, 0) >= 0 || IndexOf(kJung, *p, 0) >= 0) { jamoSym = true; continue; }
             if (*p > 0 && *p < 128 && hl->keymap[(int)*p].type != JAMO_NONE) continue;
             wchar_t msg[96];
@@ -354,17 +377,35 @@ wchar_t *LowBuild_ReadIfV4(const wchar_t *path) {
     return src;
 }
 
-bool LowBuild_LoadFile(const wchar_t *path, LayoutConfig *out, KlayDiag *diag, bool *isV4) {
-    if (isV4) *isV4 = false;
+bool LowBuild_LoadFile(const wchar_t *path, LayoutConfig *out, KlayDiag *diag, int *kind, bool rkeOnly, KlayMeta *meta) {
+    if (kind) *kind = LOWB_OLD;
     wchar_t *src = ReadAllWide(path);
-    if (!src) return false;
-    if (!LowBuild_IsV4(src)) { free(src); return false; }
-    if (isV4) *isV4 = true;
+    if (!src) {
+        if (rkeOnly) KlayDiag_Add(diag, KLAY_SEV_ERROR, 0, 0, L"E-JMT-OPEN", L"cannot open file", NULL);
+        return false;
+    }
+    const bool rke = Rke_Is(src);
+    if (kind) *kind = rke ? LOWB_RKE : LowBuild_IsV4(src) ? LOWB_V4 : LOWB_OLD;
+    if (rkeOnly && !rke) {
+        KlayDiag_Add(diag, KLAY_SEV_ERROR, 1, 1, L"E-RKE-OLD", L"this is not a .rke layout (a .rke file starts with: rke 1.)",
+                     L"an old .jmt layout is converted once with: rubrakey --convert <file.jmt>");
+        free(src);
+        return false;
+    }
+    if (!rke && !LowBuild_IsV4(src)) { free(src); return false; }
 
     LowTree tree;
-    bool ok = LowParse_Run(src, &tree, diag);
+    bool ok = Rke_Is(src) ? Rke_Parse(src, &tree, diag) : LowParse_Run(src, &tree, diag);
     LowCheckResult res;
     if (ok) ok = LowCheck_Run(&tree, &res, diag);
+    if (ok && meta) {
+        memset(meta, 0, sizeof *meta);
+        meta->formatVersion = 4;
+        lstrcpynW(meta->author, res.author, 128);
+        lstrcpynW(meta->license, res.license, 160);
+        lstrcpynW(meta->version, res.version, 32);
+        lstrcpynW(meta->description, res.description, 160);
+    }
     // 조합 자판인가 — chord/hold/keys 폼이 있으면 조합표가 있다. engine hangul 이면 그 표는 한글
     //   오토마타의 앞단이고(RFC-0007), 아니면 조합표가 곧 자판이다 (engine 은 none 이다).
     bool isChord = false;
@@ -377,8 +418,77 @@ bool LowBuild_LoadFile(const wchar_t *path, LayoutConfig *out, KlayDiag *diag, b
     if (ok && isChord) {
         cl = NewChordTable();
         if (!cl) ok = false;
-        else if (!LowBuild_Chord(&tree, &res, cl, diag)) { HeapFree(GetProcessHeap(), 0, cl); cl = NULL; ok = false; }
-        else cl = ShrinkChordTable(cl);
+        else if (!LowBuild_Chord(&tree, &res, cl, diag)) { ChordLayout_Free(cl); cl = NULL; ok = false; }
+        else if (!(cl = ShrinkChordTable(cl))) ok = false;
+    }
+    // 엔진에 맞지 않는 문장은 조용히 버리지 않는다: 사전 설정은 engine dict 에만, 글쇠 표·겹낱자는 그 밖에만
+    for (int i = 0; ok && i < tree.n; i++) {
+        const LowForm *f = tree.forms[i];
+        const wchar_t *h = LowForm_Head(f);
+        if (!h) continue;
+        static const wchar_t *const kDictOnly[] = { L"dictionary", L"candidates", L"convertkey", L"onunmatched", L"chinese",
+                                                    L"japanese", L"connection", L"tones", L"scheme", NULL };
+        static const wchar_t *const kNotDict[] = { L"map", L"combine", L"guard", L"moachigi", NULL };
+        const bool dict = !wcscmp(res.engine, L"dict");
+        for (int k = 0; kDictOnly[k]; k++)
+            if (!dict && !wcscmp(h, kDictOnly[k])) {
+                Err(diag, f, L"E-JMT-V4-MIX", L"dictionary settings belong to a dictionary layout", L"write: engine dict.");
+                ok = false;
+            }
+        for (int k = 0; kNotDict[k]; k++)
+            if (dict && !wcscmp(h, kNotDict[k])) {
+                Err(diag, f, L"E-JMT-V4-MIX", L"a dictionary layout has no key table or jamo rules",
+                    L"the table lives in the dictionary; chords in front give letters to it");
+                ok = false;
+            }
+        // engine none: 낱자 표·겹낱자·가드·모아치기는 오토마타의 것이고, 조합 자판에는 글자 표가 없다
+        if (!wcscmp(res.engine, L"none") || !wcscmp(res.engine, L"static")) {
+            const wchar_t *kind = Arg1Name(f);
+            const bool jamoRule = !wcscmp(h, L"combine") || !wcscmp(h, L"guard") || !wcscmp(h, L"moachigi") ||
+                                  (!wcscmp(h, L"map") && (!kind || wcscmp(kind, L"char")));
+            if (jamoRule) {
+                Err(diag, f, L"E-JMT-V4-MIX", L"jamo and their rules need the hangul automaton", L"write: engine hangul.");
+                ok = false;
+            } else if (isChord && !wcscmp(h, L"map")) {
+                Err(diag, f, L"E-JMT-V4-MIX", L"a chord layout has no character table: its chords give the text",
+                    L"write the characters as chords, or make a separate static layout");
+                ok = false;
+            }
+        }
+    }
+    // 사전 자판 (RFC-0026 P2s): 설정은 SeqLayout_Set 이 보고, 조합표가 있으면 앞단이 된다 (RFC-0016 §6.3)
+    if (ok && !wcscmp(res.engine, L"dict")) {
+        SeqLayout *sl = SeqLayout_New();
+        if (!sl) ok = false;
+        for (int i = 0; ok && i < tree.n; i++) {
+            const LowForm *f = tree.forms[i];
+            const wchar_t *h = LowForm_Head(f);
+            static const wchar_t *const kSeq[] = { L"dictionary", L"candidates", L"convertkey", L"onunmatched", L"chinese",
+                                                   L"japanese", L"connection", L"tones", L"scheme", NULL };
+            bool seq = false;
+            for (int k = 0; h && kSeq[k]; k++) if (!wcscmp(h, kSeq[k])) seq = true;
+            if (!seq) continue;
+            const wchar_t *v1 = f->nItems > 1 && f->items[1].kind == LOW_ITEM_TOK && f->items[1].tok.kind == LOW_STR ? f->items[1].tok.str : NULL;
+            const wchar_t *v2 = f->nItems > 2 && f->items[2].kind == LOW_ITEM_TOK && f->items[2].tok.kind == LOW_STR ? f->items[2].tok.str : NULL;
+            if (!SeqLayout_Set(sl, h, v1, v2, diag, f->line, f->col)) ok = false;
+        }
+        if (ok) {
+            lstrcpynW(sl->name, res.name[0] ? res.name : L"sequence", 64);
+            sl->chord = cl; cl = NULL;             // 이제 sl 의 것이다
+            if (!SeqLayout_Finish(sl, path, diag)) ok = false;
+        }
+        if (ok) {
+            memset(out, 0, sizeof *out);
+            out->type = LAYOUT_TYPE_SEQUENCE;
+            out->pSeqLayout = sl;
+            out->name = _wcsdup(sl->name);
+            SetAbbrev(out, &res);
+            if (!out->name) { SeqLayout_Free(sl); memset(out, 0, sizeof *out); ok = false; }
+        } else if (sl) SeqLayout_Free(sl);
+        if (cl) ChordLayout_Free(cl);
+        LowTree_Free(&tree);
+        free(src);
+        return ok;
     }
     if (ok && isChord && !hangulEngine) {
         memset(out, 0, sizeof *out);
@@ -386,7 +496,7 @@ bool LowBuild_LoadFile(const wchar_t *path, LayoutConfig *out, KlayDiag *diag, b
         out->pChordLayout = cl;
         out->name = _wcsdup(cl->name[0] ? cl->name : L"chord");
         SetAbbrev(out, &res);
-        if (!out->name) { HeapFree(GetProcessHeap(), 0, cl); memset(out, 0, sizeof *out); ok = false; }
+        if (!out->name) { ChordLayout_Free(cl); memset(out, 0, sizeof *out); ok = false; }
         LowTree_Free(&tree);
         free(src);
         return ok;
@@ -414,7 +524,7 @@ bool LowBuild_LoadFile(const wchar_t *path, LayoutConfig *out, KlayDiag *diag, b
             if (!out->name) { HangulLayout_Free(hl); memset(out, 0, sizeof *out); ok = false; }
         }
     }
-    if (cl) HeapFree(GetProcessHeap(), 0, cl);
+    if (cl) ChordLayout_Free(cl);
     LowTree_Free(&tree);
     free(src);
     return ok;

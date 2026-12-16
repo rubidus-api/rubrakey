@@ -24,7 +24,110 @@ bool ChordLayout_ValidActionParams(ChordActionType act, int p1, int p2) {
     }
 }
 
-void ChordLayout_Free(ChordLayout *cl) { if (cl) HeapFree(GetProcessHeap(), 0, cl); }
+void ChordLayout_Free(ChordLayout *cl) {
+    if (!cl) return;
+    if (cl->text) HeapFree(GetProcessHeap(), 0, cl->text);
+    HeapFree(GetProcessHeap(), 0, cl);
+}
+
+// ── 표 만들기 (RFC-0026 §5) ────────────────────────────────────────────────────
+ChordLayout *ChordLayout_New(int chordCap) {
+    if (chordCap < 0 || chordCap > CL_MAX_CHORDS) return NULL;
+    ChordLayout *cl = (ChordLayout *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY,
+                                               offsetof(ChordLayout, chords) + (size_t)chordCap * sizeof(ChordEntry));
+    if (!cl) return NULL;
+    cl->chordCap = chordCap;
+    for (int i = 0; i < 128; i++) cl->keyBit[i] = -1;
+    wcscpy_s(cl->layerNames[0], 32, L"base");
+    cl->layerCount = 1;
+    cl->comboTermMs = 50; cl->holdTermMs = 200; cl->holdPolicy = CHORD_HOLD_INTERRUPT;
+    return cl;
+}
+
+int ChordLayout_Intern(ChordLayout *cl, const wchar_t *s) {
+    if (!s || !s[0]) return 0;
+    size_t n = wcslen(s);
+    // 같은 글자가 이미 있으면 그 자리 (풀은 작다 — 한 자판에 수 KB)
+    for (int at = 1; at < cl->textLen; ) {
+        size_t k = wcslen(cl->text + at);
+        if (k == n && !wmemcmp(cl->text + at, s, n)) return at;
+        at += (int)k + 1;
+    }
+    int base = cl->textLen ? cl->textLen : 1;                 // 0 자리는 빈 글자
+    if ((size_t)base + n + 1 > CL_MAX_TEXT) return -1;
+    int need = base + (int)n + 1;
+    if (need > cl->textCap) {
+        int cap = cl->textCap ? cl->textCap : 256;
+        while (cap < need) cap *= 2;
+        if (cap > CL_MAX_TEXT) cap = CL_MAX_TEXT;
+        wchar_t *t = cl->text ? (wchar_t *)HeapReAlloc(GetProcessHeap(), 0, cl->text, (size_t)cap * sizeof(wchar_t))
+                              : (wchar_t *)HeapAlloc(GetProcessHeap(), 0, (size_t)cap * sizeof(wchar_t));
+        if (!t) return -1;
+        cl->text = t; cl->textCap = cap;
+    }
+    if (cl->textLen == 0) { cl->text[0] = L'\0'; cl->textLen = 1; }
+    int at = cl->textLen;
+    wmemcpy(cl->text + at, s, n + 1);
+    cl->textLen += (int)n + 1;
+    return at;
+}
+
+bool ChordLayout_Pack(ChordLayout *cl, const ChordDraft *d, ChordEntry *out) {
+    memset(out, 0, sizeof *out);
+    if (d->layer < 0 || d->layer >= CL_MAX_LAYERS || d->targetLayer < -1 || d->targetLayer >= CL_MAX_LAYERS ||
+        d->vk < 0 || d->vk > 255 || d->mod < 0 || d->mod > 0xFF || d->prof < -1 || d->prof > CPROF_SCROLL ||
+        d->p1 < -32768 || d->p1 > 32767 || d->p2 < -32768 || d->p2 > 32767 || (unsigned)d->act > CA_LAST ||
+        d->isHold < 0 || d->isHold > 1 || d->holdOneshot < 0 || d->holdOneshot > 1) return false;
+    int at = 0;
+    if (d->act == CA_TEXT || d->act == CA_SYMBOL) { at = ChordLayout_Intern(cl, d->text); if (at < 0) return false; }
+    out->mask = d->mask; out->text = (unsigned short)at;
+    out->layer = (signed char)d->layer; out->targetLayer = (signed char)d->targetLayer;
+    out->isHold = (unsigned char)d->isHold; out->act = (unsigned char)d->act;
+    out->vk = (unsigned char)d->vk; out->mod = (unsigned char)d->mod;
+    out->keyExt = d->keyExt ? 1 : 0; out->holdOneshot = (unsigned char)d->holdOneshot;
+    out->prof = (signed char)d->prof; out->p1 = (short)d->p1; out->p2 = (short)d->p2;
+    return true;
+}
+
+bool ChordLayout_Add(ChordLayout *cl, const ChordDraft *d) {
+    if (cl->finished || cl->chordCount >= cl->chordCap) return false;
+    ChordEntry e;
+    if (!ChordLayout_Pack(cl, d, &e)) return false;
+    cl->chords[cl->chordCount++] = e;
+    return true;
+}
+
+// 층 순서로 놓는다(층 안에서는 적은 순서 그대로 — 먼저 적은 것이 먼저 찾힌다). 그리고 딱 맞게 줄인다.
+ChordLayout *ChordLayout_Finish(ChordLayout *cl) {
+    if (!cl) return NULL;
+    int n = cl->chordCount, cnt[CL_MAX_LAYERS + 1] = { 0 };
+    for (int i = 0; i < n; i++) {
+        int l = cl->chords[i].layer;
+        if (l < 0 || l >= CL_MAX_LAYERS) { ChordLayout_Free(cl); return NULL; }
+        cnt[l + 1]++;
+    }
+    for (int l = 0; l < CL_MAX_LAYERS; l++) cnt[l + 1] += cnt[l];
+    for (int l = 0; l <= CL_MAX_LAYERS; l++) cl->layerFirst[l] = (unsigned short)cnt[l];
+    if (n > 1) {
+        ChordEntry *tmp = (ChordEntry *)HeapAlloc(GetProcessHeap(), 0, (size_t)n * sizeof(ChordEntry));
+        if (!tmp) { ChordLayout_Free(cl); return NULL; }
+        int at[CL_MAX_LAYERS];
+        for (int l = 0; l < CL_MAX_LAYERS; l++) at[l] = cnt[l];
+        for (int i = 0; i < n; i++) tmp[at[cl->chords[i].layer]++] = cl->chords[i];
+        memcpy(cl->chords, tmp, (size_t)n * sizeof(ChordEntry));
+        HeapFree(GetProcessHeap(), 0, tmp);
+    }
+    cl->finished = true;
+    if (cl->chordCap != n) {
+        ChordLayout *s2 = (ChordLayout *)HeapReAlloc(GetProcessHeap(), 0, cl, offsetof(ChordLayout, chords) + (size_t)n * sizeof(ChordEntry));
+        if (s2) { cl = s2; cl->chordCap = n; }
+    }
+    if (cl->text && cl->textCap > cl->textLen) {
+        wchar_t *t = (wchar_t *)HeapReAlloc(GetProcessHeap(), 0, cl->text, (size_t)cl->textLen * sizeof(wchar_t));
+        if (t) { cl->text = t; cl->textCap = cl->textLen; }
+    }
+    return cl;
+}
 
 #define CHORD_HOLD_MS 200   // tap/hold 판정 임계 (ms)
 
@@ -46,10 +149,11 @@ static int EffLayer(const ChordKbContext *c) {
     if (c->oneshotLayer >= 0) return c->oneshotLayer;
     return c->curLayer;
 }
+// 그 층의 조합만 본다 (Finish 가 층 순서로 놓았다)
 static const ChordEntry *FindEntry(const ChordLayout *cl, unsigned mask, int layer, int isHold) {
-    for (int i = 0; cl && i < cl->chordCount; i++)
-        if (cl->chords[i].mask == mask && cl->chords[i].layer == layer && cl->chords[i].isHold == isHold)
-            return &cl->chords[i];
+    if (!cl || layer < 0 || layer >= CL_MAX_LAYERS) return NULL;
+    for (int i = cl->layerFirst[layer], e = cl->layerFirst[layer + 1]; i < e; i++)
+        if (cl->chords[i].mask == mask && cl->chords[i].isHold == isHold) return &cl->chords[i];
     return NULL;
 }
 // 지속형 hold (임시 레이어/모디파이어 = 누르고 있는 동안 유지). 나머지는 discrete(길게-누름) hold.
@@ -182,15 +286,16 @@ static void PtrRecalc(ChordKbContext *c) {
 static void PtrStep(const ChordEntry *e) {
     if (!ChordLayout_ValidActionParams(e->act, e->p1, e->p2)) return;
     if (e->act == CA_PTR_MOVE) { if (e->p1 || e->p2) SendMouseMove(e->p1, e->p2); return; }
-    if (e->p2) {
-        long long hw = (long long)e->p2 * (long long)WHEEL_DELTA;
+    // wheel(dx,dy): dx 가로(+ = 오른쪽), dy 세로(+ = 위) — 연속 휠(PtrRecalc 의 whX·whY)과 같은 축
+    if (e->p1) {
+        long long hw = (long long)e->p1 * (long long)WHEEL_DELTA;
         if (hw >= INT_MIN && hw <= INT_MAX) {
             INPUT in; memset(&in, 0, sizeof in); in.type = INPUT_MOUSE; in.mi.dwExtraInfo = RBK_SYNTH_MARK;
             in.mi.dwFlags = MOUSEEVENTF_HWHEEL; in.mi.mouseData = (DWORD)(int)hw; SendInput(1, &in, sizeof(INPUT));
         }
     }
-    if (e->p1) {
-        long long vw = (long long)e->p1 * (long long)WHEEL_DELTA;
+    if (e->p2) {
+        long long vw = (long long)e->p2 * (long long)WHEEL_DELTA;
         if (vw >= INT_MIN && vw <= INT_MAX) SendMouseWheel((int)vw);
     }
 }
@@ -209,12 +314,12 @@ static void MacroRun(ChordKbContext *c, const ChordLayout *cl) {
         const ChordMacroStep *st = &cl->steps[m->first + c->macroStep];
         c->macroStep++;
         switch (st->kind) {
-            case MS_TEXT: SendText(c, cl->macroText + st->textOff, 0); break;
+            case MS_TEXT: SendText(c, ChordLayout_Text(cl, st->text), 0); break;
             // with 로 이미 누르고 있는 수정키는 그대로 두고, 이 단계의 mods() 만 씌운다 (이중 누름 금지)
             case MS_KEY:  SendVKey(st->vk, st->mod, st->p1 != 0); break;
             case MS_PTR: {
                 ChordEntry e; memset(&e, 0, sizeof e);
-                e.act = (ChordActionType)st->vk; e.p1 = st->p1; e.p2 = st->p2; e.prof = st->prof;
+                e.act = st->vk; e.p1 = st->p1; e.p2 = st->p2; e.prof = st->prof;
                 if (e.act == CA_PTR_BTN) {
                     if (ChordLayout_ValidActionParams(e.act, e.p1, e.p2)) {
                         if (e.p2 != 2) PtrSendBtn(e.p1, true);
@@ -239,9 +344,9 @@ static void MacroStart(ChordKbContext *c, const ChordLayout *cl, int idx) {
 
 static void ExecChord(ChordKbContext *c, const ChordLayout *cl, const ChordEntry *e) {
     int mods = e->mod | c->oneshotMod;
-    switch (e->act) {
+    switch ((ChordActionType)e->act) {
         // 3판: 문자열에는 대기 중 원샷 수정키를 씌우지 않고 취소한다 (§6.2 — "a" 에 Shift 를 씌워 대문자/단축키로 만들지 않는다)
-        case CA_TEXT:   SendText(c, e->text, (cl && cl->v3) ? 0 : c->oneshotMod); c->oneshotMod = 0; c->oneshotLayer = -1; break;
+        case CA_TEXT:   SendText(c, ChordLayout_Text(cl, e->text), (cl && cl->v3) ? 0 : c->oneshotMod); c->oneshotMod = 0; c->oneshotLayer = -1; break;
         case CA_KEY:
             if (!(c->keySink && c->keySink(c->keyCtx, e->vk, mods))) SendVKey(e->vk, mods, e->keyExt);
             c->oneshotMod = 0; c->oneshotLayer = -1; break;
@@ -277,8 +382,13 @@ static void ExecChord(ChordKbContext *c, const ChordLayout *cl, const ChordEntry
         case CA_MACRO:
             MacroStart(c, cl, e->p1); c->oneshotMod = 0; c->oneshotLayer = -1; break;
         case CA_SYMBOL:   // 엔진으로 보내는 논리 입력 — 키 이벤트를 내지 않는다 (§6.3)
-            if (c->symbolSink) c->symbolSink(c->symbolCtx, e->text);
+            if (c->symbolSink) c->symbolSink(c->symbolCtx, ChordLayout_Text(cl, e->text));
             c->oneshotMod = 0; c->oneshotLayer = -1; break;
+        case CA_RESET:    // 제자리: 걸린 것을 모두 풀고 그 층으로 (cancel 과 switch 를 한 조합으로)
+            PtrStopContinuous(c); PtrReleaseDrag(c); MacroCancel(c);
+            c->oneshotMod = 0; c->oneshotLayer = -1;
+            c->curLayer = (e->targetLayer >= 0) ? e->targetLayer : 0;
+            break;
     }
 }
 
@@ -330,8 +440,9 @@ static void CompletePending(ChordKbContext *c, const ChordLayout *cl) {
 }
 // 3판: mask 를 포함하는(같거나 더 큰) 선언 조합이 layer 에 있는가 — 있으면 hold 를 서두르지 않는다 (§7.1)
 static bool AnyChordCovers(const ChordLayout *cl, unsigned mask, int layer) {
-    for (int i = 0; i < cl->chordCount; i++)
-        if (cl->chords[i].layer == layer && (cl->chords[i].mask & mask) == mask) return true;
+    if (layer < 0 || layer >= CL_MAX_LAYERS) return false;
+    for (int i = cl->layerFirst[layer], e = cl->layerFirst[layer + 1]; i < e; i++)
+        if ((cl->chords[i].mask & mask) == mask) return true;
     return false;
 }
 

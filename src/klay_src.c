@@ -539,9 +539,9 @@ bool Klay_WriteV4(const LayoutConfig *lc, wchar_t *out, size_t cch) {
     return false;   // 조합·순차 자판은 아직 v4 로 적지 않는다
 }
 
-bool Klay_BuiltinTextV4(const wchar_t *name, wchar_t *out, size_t cch, wchar_t *why, size_t whyCch) {
+// 내장 자판을 표로 (내보내기·새 자판의 출발점)
+bool Klay_BuiltinTables(const wchar_t *name, LayoutConfig *lcOut, HangulLayout *hlOut, wchar_t *why, size_t whyCch) {
     if (why && whyCch) why[0] = L'\0';
-    if (!out || cch < 256) return false;
     LayoutConfig lc;
     memset(&lc, 0, sizeof lc);
     HangulLayout hl;
@@ -571,17 +571,28 @@ bool Klay_BuiltinTextV4(const wchar_t *name, wchar_t *out, size_t cch, wchar_t *
                 if (r >= 0) { HangulCombine *k = &hl.combines[hl.combineCount++]; k->type = JAMO_JONG; k->a = a; k->b = b; k->result = r; }
             }
         lc.type = LAYOUT_TYPE_HANGUL_CUSTOM;
-        lc.pHangulLayout = &hl;
+        *hlOut = hl;
+        lc.pHangulLayout = hlOut;
         lc.name = name;
-        return Klay_WriteV4(&lc, out, cch);
+        *lcOut = lc;
+        return true;
     }
     if (!wcscmp(name, L"en_dvorak") || !wcscmp(name, L"en_qwerty")) {
         for (int i = 0; i < 256; i++) lc.charMap[i] = (wchar_t)i;
         if (!wcscmp(name, L"en_dvorak")) Layout_FillDvorak(lc.charMap);
         lc.type = !wcscmp(name, L"en_dvorak") ? LAYOUT_TYPE_STATIC_MAP : LAYOUT_TYPE_PASSTHROUGH;
         lc.name = name;
-        return Klay_WriteV4(&lc, out, cch);
+        *lcOut = lc;
+        return true;
     }
     if (why && whyCch) lstrcpynW(why, L"unknown built-in layout", (int)whyCch);
     return false;
+}
+bool Klay_BuiltinTextV4(const wchar_t *name, wchar_t *out, size_t cch, wchar_t *why, size_t whyCch) {
+    if (!out || cch < 256) return false;
+    LayoutConfig lc; HangulLayout *hl = (HangulLayout *)calloc(1, sizeof *hl);
+    if (!hl) return false;
+    bool ok = Klay_BuiltinTables(name, &lc, hl, why, whyCch) && Klay_WriteV4(&lc, out, cch);
+    free(hl);
+    return ok;
 }

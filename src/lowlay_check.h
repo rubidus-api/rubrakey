@@ -26,6 +26,8 @@ typedef struct LowCheckResult {
     wchar_t abbrev[8];       // layout abbrev — 언어창/트레이 아이콘의 1~4글자 (위 2 = 언어, 아래 2 = 자판)
     int  format;             // layout format (없으면 0)
     wchar_t engine[16];      // hangul | rules | dict | none
+    // 머리부 글월 (도구의 내보내기·옮기기가 그대로 옮긴다, RFC-0026). 넘치면 오류다 — 몰래 자르지 않는다.
+    wchar_t author[128], license[160], version[32], description[160];
     int  keys, maps, chords, holds, rules, layers, combines;
     LowSyms syms;
 } LowCheckResult;

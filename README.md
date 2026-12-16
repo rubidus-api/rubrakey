@@ -1,4 +1,4 @@
-[한국어](README.ko.md) | **English** — **RubraKey v1.0.3** — [Pages](https://rubidus-api.github.io/rubrakey/) — [MSI](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-1.0.3.msi) · [ZIP](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-1.0.3.zip) · [Cleanup tool](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-cleanup-1.0.3.exe) · [Manual(en)](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-manual-1.0.3-en.pdf) · [Manual(ko)](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-manual-1.0.3-ko.pdf)
+[한국어](README.ko.md) | **English** — **RubraKey v2.0.0** — [Pages](https://rubidus-api.github.io/rubrakey/) — [MSI](https://github.com/rubidus-api/rubrakey/releases/download/v2.0.0/rubrakey-2.0.0.msi) · [ZIP](https://github.com/rubidus-api/rubrakey/releases/download/v2.0.0/rubrakey-2.0.0.zip) · [Cleanup tool](https://github.com/rubidus-api/rubrakey/releases/download/v2.0.0/rubrakey-cleanup-2.0.0.exe) · [Manual(en)](https://github.com/rubidus-api/rubrakey/releases/download/v2.0.0/rubrakey-manual-2.0.0-en.pdf) · [Manual(ko)](https://github.com/rubidus-api/rubrakey/releases/download/v2.0.0/rubrakey-manual-2.0.0-ko.pdf)
 
 # <img src="docs/assets/icon.svg" alt="" width="32" height="32" align="absmiddle"> RubraKey
 
@@ -10,8 +10,14 @@ Korean on Windows and wants a small, offline IME whose keyboard layouts are plai
 > **Migrating from legacy Jamotong & Cleanup tools:**
 > RubraKey is the Rubra-series rebranding of **[Jamotong](https://rubidus-api.github.io/jamotong_ime/en/)** ([GitHub repository](https://github.com/rubidus-api/jamotong_ime)), permanently split at v1.0.0 with independent Windows registration, paths, and icons. To cleanly remove RubraKey and/or legacy Jamotong:
 >
-> - **RubraKey Cleanup tool (removes RubraKey + optional Jamotong):** **[rubrakey-cleanup-1.0.3.exe](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-cleanup-1.0.3.exe)** — removes every version of RubraKey, and tick **“Also remove legacy Jamotong”** to remove Jamotong in the same pass.
+> - **RubraKey Cleanup tool (removes RubraKey + optional Jamotong):** **[rubrakey-cleanup-2.0.0.exe](https://github.com/rubidus-api/rubrakey/releases/download/v2.0.0/rubrakey-cleanup-2.0.0.exe)** — removes every version of RubraKey, and tick **“Also remove legacy Jamotong”** to remove Jamotong in the same pass.
 > - **Legacy Jamotong Complete Removal tool (v0.76.10):** **[jamotong-cleanup-0.76.10.exe (Pages)](https://rubidus-api.github.io/jamotong_ime/downloads/jamotong-cleanup-0.76.10.exe)** · **[GitHub Releases mirror](https://github.com/rubidus-api/jamotong_ime/releases/download/v0.76.10/jamotong-cleanup-0.76.10.exe)** — removes legacy Jamotong only without affecting RubraKey.
+
+> [!NOTE]
+> **2.0.0 changes the layout file format.** Layouts are now written as `.rke` (built as `.rkk`); the shipped layouts are already
+> converted. A layout you wrote yourself as `.jmt` is no longer loaded: convert it once with `rubrakey --convert my-layout.jmt`
+> or the manager's **File ▸ Convert an old .jmt layout**. See [`rke-format.md`](rke-format.md) and the
+> [typing playground](https://rubidus-api.github.io/rubrakey/playground/custom.html) to try a layout before installing it.
 
 ## Why this IME
 
@@ -25,7 +31,7 @@ Korean on Windows and wants a small, offline IME whose keyboard layouts are plai
 - A pass-through (direct input) mode. When enabled, no key is intercepted at all, so
   you can type Korean with the remote machine's IME across a remote-desktop session.
   Toggled from the tray menu or a shortcut.
-- Layouts are data. Besides the built-in Dubeolsik and Sebeolsik, plain-text `.jmt`
+- Layouts are data. Besides the built-in Dubeolsik and Sebeolsik, plain-text `.rke`
   files define static remaps, Hangul automata layouts, and chorded keyboards; a single
   settings export carries them to another machine.
 - Practical hanja data, fully offline: 9,525 unique characters (100% of standard
@@ -38,9 +44,9 @@ Korean on Windows and wants a small, offline IME whose keyboard layouts are plai
 
 | | Latest release (direct download) |
 |---|---|
-| **RubraKey installer package (recommended)** | **[rubrakey-1.0.3.msi](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-1.0.3.msi)** — double-click to install (English or Korean, you choose the folder). **One file**: tick Chinese Simplified, Chinese Traditional or Japanese on the features page to install them too (about 21 MB with all three); remove it from Installed apps |
-| RubraKey zip (no installer) | [rubrakey-1.0.3.zip](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-1.0.3.zip) — the same files, to place and register by hand (see [Installing and removing](https://rubidus-api.github.io/rubrakey/en/manual/manual-01-install.html)) |
-| **RubraKey Cleanup tool (RubraKey & optional Jamotong)** | **[rubrakey-cleanup-1.0.3.exe](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-cleanup-1.0.3.exe)** — removes **every version** of RubraKey from this PC: the installer, a registration without an installer (zip), and what they left; **tick the optional box if you also want to remove legacy Jamotong**, and tick the settings box only if you want your settings removed too. In a folder you unpacked the zip into it removes the `rubrakey*` files, and common names such as README or LICENSE only if the folder is named `RubraKey` or `rubrakey-<version>` and the program is in it (anything else, such as a source folder `rubrakey_ime`, is left in place and logged). Run it, approve the administrator prompt, Remove all; if it asks for a restart, restart and run it again |
+| **RubraKey installer package (recommended)** | **[rubrakey-2.0.0.msi](https://github.com/rubidus-api/rubrakey/releases/download/v2.0.0/rubrakey-2.0.0.msi)** — double-click to install (English or Korean, you choose the folder). **One file**: tick Chinese Simplified, Chinese Traditional or Japanese on the features page to install them too (about 21 MB with all three); remove it from Installed apps |
+| RubraKey zip (no installer) | [rubrakey-2.0.0.zip](https://github.com/rubidus-api/rubrakey/releases/download/v2.0.0/rubrakey-2.0.0.zip) — the same files, to place and register by hand (see [Installing and removing](https://rubidus-api.github.io/rubrakey/en/manual/manual-01-install.html)) |
+| **RubraKey Cleanup tool (RubraKey & optional Jamotong)** | **[rubrakey-cleanup-2.0.0.exe](https://github.com/rubidus-api/rubrakey/releases/download/v2.0.0/rubrakey-cleanup-2.0.0.exe)** — removes **every version** of RubraKey from this PC: the installer, a registration without an installer (zip), and what they left; **tick the optional box if you also want to remove legacy Jamotong**, and tick the settings box only if you want your settings removed too. In a folder you unpacked the zip into it removes the `rubrakey*` files, and common names such as README or LICENSE only if the folder is named `RubraKey` or `rubrakey-<version>` and the program is in it (anything else, such as a source folder `rubrakey_ime`, is left in place and logged). Run it, approve the administrator prompt, Remove all; if it asks for a restart, restart and run it again |
 | **Legacy Jamotong Cleanup tool** | **[jamotong-cleanup-0.76.10.exe (Pages)](https://rubidus-api.github.io/jamotong_ime/downloads/jamotong-cleanup-0.76.10.exe)** · **[GitHub mirror](https://github.com/rubidus-api/jamotong_ime/releases/download/v0.76.10/jamotong-cleanup-0.76.10.exe)** — standalone complete removal tool for legacy **[Jamotong](https://rubidus-api.github.io/jamotong_ime/en/)** ([GitHub](https://github.com/rubidus-api/jamotong_ime)) only (MSIs, language packs, zip/bat registrations, IMM32 `.ime`, registry); does not affect RubraKey |
 
 All versions and release notes: [Releases](https://github.com/rubidus-api/rubrakey/releases)
@@ -77,7 +83,7 @@ Everyday use, remote desktop, the settings file and every option: [Everyday use]
   get commit-only insertion with the syllable being composed in a floating chip at the caret (font
   face and size configurable). Clicking elsewhere commits the chip's syllable where it was typed.
 - **Keyboard layouts**: built-in Dubeolsik (2-beolsik) and Sebeolsik (final), plus user
-  layouts via `.jmt` files (static remap / hangul automata / chord keyboard with layers,
+  layouts via `.rke` files (static remap / hangul automata / chord keyboard with layers,
   tap-hold and mouse actions — see [Custom keyboard layouts](https://rubidus-api.github.io/rubrakey/en/manual/manual-03-layouts.html)).
 - **Hanja conversion**: compose a syllable and press the Hanja key — or **select text
   first, then press Hanja** (works in legacy apps too). The candidate window shows the
@@ -96,7 +102,7 @@ Everyday use, remote desktop, the settings file and every option: [Everyday use]
   While on, the tray icon shows a silver dash (`--`) on the Rubra tile and even the layout-switch key passes through, so
   you type Korean with the remote machine's IME.
 - **Manager app** (`rubrakey.exe`): a normal desktop app (appears in the taskbar and Task
-  Manager) that opens/edits/validates `.jmt` layout files, tests input without TSF, and
+  Manager) that opens/edits/validates `.rke` layout files, tests input without TSF, and
   opens the settings window. Not a tray/background process.
 - Both 64-bit and 32-bit applications are supported (separate DLLs).
   Rubra-series `#9b1b30` keycap profile icon and matching per-layout tray tiles included.
@@ -119,16 +125,18 @@ proved far harder than expected. The longer story is on the
 
 ## Documentation
 
-- **[User manual](https://rubidus-api.github.io/rubrakey/en/)** — install and remove, everyday use, settings, and writing your own `.jmt`
+- **[User manual](https://rubidus-api.github.io/rubrakey/en/)** — install and remove, everyday use, settings, and writing your own `.rke`
   layouts ([한국어](https://rubidus-api.github.io/rubrakey/ko/)). A PDF of each edition is attached to the release.
-- **[`jmt-format.md`](jmt-format.md)** — the complete `.jmt` layout format reference ([한국어](jmt-format.ko.md)).
+- **[`rke-format.md`](rke-format.md)** — the complete `.rke` layout format reference ([한국어](rke-format.ko.md)).
+- **[Typing playground](https://rubidus-api.github.io/rubrakey/playground/)** — practise with the shipped layouts in the browser,
+  or [paste your own `.rke`](https://rubidus-api.github.io/rubrakey/playground/custom.html) and type with it before installing.
 - **[`winapi-c-ime-manual.md`](winapi-c-ime-manual.md)** — building a Windows IME with nothing but WinAPI and
   C, starting from COM, with the trial-and-error record ([한국어](winapi-c-ime-manual.ko.md)).
 - **`examples/minimal-tip/`** — a minimal working TSF IME (~200 lines) for people writing their first IME;
   the developer manual §0.5 walks through it.
 - [CHANGELOG.md](CHANGELOG.md) — version history.
 
-**Extensibility policy**: user keyboards are defined by the code-free `.jmt` data format — no native code
+**Extensibility policy**: user keyboards are defined by the code-free `.rke` data format — no native code
 runs from a layout. The DLL-plugin interface in `src/plugin_loader.h` is **experimental and disabled**
 (never auto-loaded): a TIP loads into every host process, so injecting third-party code there is unsafe.
 
@@ -139,7 +147,7 @@ Cross-compiled with MinGW-w64 (on Linux):
 ```sh
 make            # dist/rubrakey.dll (x64)
 make win32      # dist/rubrakey32.dll (x86)
-make configapp  # dist/rubrakey.exe (manager: .jmt editor / settings / input test)
+make configapp  # dist/rubrakey.exe (manager: .rke editor / settings / input test)
 make cleanup    # dist/rubrakey-cleanup.exe (cleanup utility)
 make stage      # build everything + copy redist/ into dist/
                 #  -> dist/ holds the files to install (see Install: --register)
@@ -147,7 +155,7 @@ make stage      # build everything + copy redist/ into dist/
 
 `redist/` contains the redistributable data required at runtime: the hanja reading
 table (`hanja.txt`), the meaning/reading table (`hanja_hunum.txt`), a copy of the
-Unicode License, and the sample and shipped `.jmt` layouts.
+Unicode License, and the sample and shipped `.rke` layouts.
 
 ## License
 

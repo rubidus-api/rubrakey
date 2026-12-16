@@ -526,7 +526,7 @@ bool Config_IsSafeDictFileName(const wchar_t *name) {
     wchar_t alt[MAX_PATH];
     if (n + 1 > MAX_PATH) return false;
     wcscpy(alt, name);
-    wcscpy(alt + n - 4, L".jmt");        // 나머지 규칙(경로 구분자·장치명·점/공백)은 한 곳에서 본다
+    wcscpy(alt + n - 4, L".rke");        // 나머지 규칙(경로 구분자·장치명·점/공백)은 한 곳에서 본다
     return Config_IsSafeLayoutFileName(alt);
 }
 
@@ -534,11 +534,13 @@ bool Config_IsSafeLayoutFileName(const wchar_t *name) {
     if (!name || !name[0]) return false;
     if (wcspbrk(name, L"\\/:")) return false;   // 경로 구분자/드라이브/ADS 금지 → 상위 이동 차단
     size_t n = wcslen(name);
-    if (n < 5) return false;                    // "x.jmt" 최소 길이
-    if (_wcsicmp(name + n - 4, L".jmt") != 0) return false;   // .jmt 확장자 강제
+    if (n < 5) return false;                    // "x.rke" 최소 길이
+    // .rke 확장자 강제 (RFC-0026). 옛 설정 내보내기의 .jmt 도 되살린다 — 읽지는 않고(적재는 *.rkk 만) 사용자가
+    //   rubrakey --convert 로 옮길 수 있게 자판 폴더에 그대로 둔다. 조용히 버리지 않는다.
+    if (_wcsicmp(name + n - 4, L".rke") != 0 && _wcsicmp(name + n - 4, L".jmt") != 0) return false;
                                                              //   (끝이 't'라 후행 점/공백도 자동 배제)
     size_t base = n - 4;
-    if (IsReservedDeviceBase(name, base)) return false;   // CON.jmt/COM1.jmt 등 장치명 금지
+    if (IsReservedDeviceBase(name, base)) return false;   // CON.rke/COM1.rke 등 장치명 금지
     // 경로 구분자가 없으므로 파일명 내부의 '..'(예: v2..jmt)는 상위 이동을 못 해 안전 → 허용.
     //   단 basename(확장자 제외)이 점/공백뿐이면 거부('.'/'..' 등 특수 항목 트릭 방지).
     for (size_t i = 0; i < base; i++)
@@ -701,12 +703,12 @@ static wchar_t *LineDyn(FILE *f) {
     return b;
 }
 
-// 사용자 자판 저장소의 모든 .jmt를 [LayoutFile:name] … [EndLayoutFile] 로 인라인 (Export용).
+// 사용자 자판 저장소의 모든 .rke를 [LayoutFile:name] … [EndLayoutFile] 로 인라인 (Export용).
 static void BundleUserLayouts(FILE *fp) {
     wchar_t dir[MAX_PATH];
     if (!Config_UserLayoutDir(dir, MAX_PATH)) return;
     wchar_t pat[MAX_PATH];
-    _snwprintf(pat, MAX_PATH, L"%ls\\*.jmt", dir);
+    _snwprintf(pat, MAX_PATH, L"%ls\\*.rke", dir);
     pat[MAX_PATH - 1] = L'\0';   // _snwprintf 잘림 시 널 종료 보장
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW(pat, &fd);

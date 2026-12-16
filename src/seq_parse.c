@@ -31,16 +31,120 @@ static int ConvertKeyVk(const wchar_t *name) {
     if (!_wcsicmp(name, L"f9")) return VK_F9;
     return 0;
 }
-SeqLayout *SeqLayout_LoadFromLines(const KlayLines *L, const wchar_t *layoutPath, KlayDiag *diag) {
+// ── 설정 하나 (옛 줄과 .rke 문장이 같이 쓴다) ──────────────────────────────────────
+//   what: dictionary candidates convertkey onunmatched chinese japanese connection tones scheme
+//   v1·v2 는 값 낱말 (scheme 만 v2 를 쓴다). 고친 것이 없으면 거짓이고 diag 에 사유가 있다.
+static bool SeqErr(KlayDiag *diag, int line, int col, const wchar_t *code, const wchar_t *msg, const wchar_t *help) {
+    KlayDiag_Add(diag, KLAY_SEV_ERROR, line, col, code, msg, help);
+    return false;
+}
+SeqLayout *SeqLayout_New(void) {
     SeqLayout *sl = (SeqLayout *)calloc(1, sizeof(SeqLayout));
     if (!sl) return NULL;
     wcscpy(sl->name, L"sequence");
     sl->onUnmatched = SEQ_UNMATCHED_FLUSH;
-    bool bad = false;
-    #define FAIL(c, code, msg, help) do { KlayDiag_Add(diag, KLAY_SEV_ERROR, lineno, (c), code, msg, help); bad = true; } while (0)
+    return sl;
+}
+bool SeqLayout_Set(SeqLayout *sl, const wchar_t *what, const wchar_t *v1, const wchar_t *v2, KlayDiag *diag, int line, int col) {
+    if (!v1) v1 = L"";
+    if (!wcscmp(what, L"dictionary")) {
+        if (!v1[0]) return SeqErr(diag, line, col, L"E-JMT-DICT", L"the dictionary needs a file name", L"dictionary romaji-kana.jdb");
+        if (sl->dictFile[0]) return SeqErr(diag, line, col, L"E-JMT-DICT", L"this layout already has a dictionary", L"one dictionary per layout");
+        if (wcslen(v1) >= 64 || !Config_IsSafeDictFileName(v1))
+            return SeqErr(diag, line, col, L"E-JMT-DICT", L"the dictionary must be a plain file name ending in .jdb",
+                          L"no folders in the name - the file lives beside the layout or in the dictionary folder");
+        lstrcpynW(sl->dictFile, v1, 64);
+        return true;
+    }
+    if (!wcscmp(what, L"candidates")) {
+        if (!v1[0]) return SeqErr(diag, line, col, L"E-JMT-DICT", L"the candidate dictionary needs a file name", L"candidates words.jdb");
+        if (sl->candFile[0]) return SeqErr(diag, line, col, L"E-JMT-DICT", L"this layout already has a candidate dictionary", NULL);
+        if (wcslen(v1) >= 64 || !Config_IsSafeDictFileName(v1))
+            return SeqErr(diag, line, col, L"E-JMT-DICT", L"the candidate dictionary must be a plain file name ending in .jdb", NULL);
+        lstrcpynW(sl->candFile, v1, 64);
+        return true;
+    }
+    if (!wcscmp(what, L"convertkey")) {
+        sl->convertVk = ConvertKeyVk(v1);
+        if (!sl->convertVk) return SeqErr(diag, line, col, L"E-JMT-VALUE", L"this key cannot be the convert key", L"space | tab | hanja | convert | f9");
+        return true;
+    }
+    if (!wcscmp(what, L"onunmatched")) {
+        if (!_wcsicmp(v1, L"flush"))  { sl->onUnmatched = SEQ_UNMATCHED_FLUSH; return true; }
+        if (!_wcsicmp(v1, L"cancel")) { sl->onUnmatched = SEQ_UNMATCHED_CANCEL; return true; }
+        return SeqErr(diag, line, col, L"E-JMT-VALUE", L"onunmatched is flush or cancel", L"flush types the pending letters, cancel drops them");
+    }
+    if (!wcscmp(what, L"chinese")) {   // 중국어 병음 방식 (2026-10-03): 치는 동안 후보, 끊기, 문장부호, 날짜…
+        if (!_wcsicmp(v1, L"simplified"))  { sl->zh = SEQ_ZH_SIMPLIFIED; return true; }
+        if (!_wcsicmp(v1, L"traditional")) { sl->zh = SEQ_ZH_TRADITIONAL; return true; }
+        return SeqErr(diag, line, col, L"E-JMT-VALUE", L"chinese is simplified or traditional",
+                      L"it picks the punctuation and date forms; the dictionary decides the characters");
+    }
+    if (!wcscmp(what, L"japanese")) {  // 일본어 방식 (0.70.0, RFC-0021)
+        if (v1[0] && _wcsicmp(v1, L"yes")) return SeqErr(diag, line, col, L"E-JMT-VALUE", L"japanese takes nothing", L"japanese.");
+        sl->ja = 1;
+        return true;
+    }
+    if (!wcscmp(what, L"connection")) {   // 연결 비용 표 (RFC-0022) — 일본어 방식의 래티스
+        size_t fl = wcslen(v1);
+        if (fl < 5 || fl >= 64 || _wcsicmp(v1 + fl - 4, L".jdc") || wcspbrk(v1, L"/\\:"))
+            return SeqErr(diag, line, col, L"E-JMT-DICT", L"connection needs a plain .jdc file name", L"connection japanese-conn.jdc");
+        lstrcpynW(sl->connFile, v1, 64);
+        return true;
+    }
+    if (!wcscmp(what, L"tones")) {        // 성조 병음 사전 (0.66.0)
+        if (wcslen(v1) >= 64 || !Config_IsSafeDictFileName(v1))
+            return SeqErr(diag, line, col, L"E-JMT-DICT", L"tones needs a plain .jdb file name", L"tones chinese-simplified-tones.jdb");
+        lstrcpynW(sl->toneFile, v1, 64);
+        return true;
+    }
+    if (!wcscmp(what, L"scheme")) {       // 쌍병 글쇠 표 (2026-10-03): 이름 파일.jdb — 자판 선택(Keys)이 이름으로 고른다
+        if (!v1[0] || !v2 || !v2[0]) return SeqErr(diag, line, col, L"E-JMT-VALUE", L"a scheme needs a name and a key table", L"scheme xiaohe chinese-simplified-xiaohe.jdb");
+        if (wcslen(v1) >= 16) return SeqErr(diag, line, col, L"E-JMT-VALUE", L"this scheme name is too long", NULL);
+        for (const wchar_t *q = v1; *q; q++)
+            if (!(*q >= L'a' && *q <= L'z')) return SeqErr(diag, line, col, L"E-JMT-VALUE", L"a scheme name is lowercase letters", L"xiaohe, ziranma, microsoft");
+        if (sl->nScheme >= SEQ_MAX_SCHEMES) return SeqErr(diag, line, col, L"E-JMT-VALUE", L"too many schemes", L"up to 4 schemes");
+        if (wcslen(v2) >= 64 || !Config_IsSafeDictFileName(v2))
+            return SeqErr(diag, line, col, L"E-JMT-DICT", L"the key table must be a plain file name ending in .jdb", NULL);
+        for (int i = 0; i < sl->nScheme; i++)
+            if (!wcscmp(sl->schemeName[i], v1)) return SeqErr(diag, line, col, L"E-JMT-VALUE", L"this scheme name is used twice", NULL);
+        lstrcpynW(sl->schemeName[sl->nScheme], v1, 16);
+        lstrcpynW(sl->schemeFile[sl->nScheme], v2, 64);
+        sl->nScheme++;
+        return true;
+    }
+    return SeqErr(diag, line, col, L"E-JMT-VALUE", L"unknown dictionary-layout setting", NULL);
+}
+// 다 읽은 뒤의 점검과 사전 열기. 거짓이면 sl 을 풀지 않는다 — 호출자가 푼다.
+bool SeqLayout_Finish(SeqLayout *sl, const wchar_t *layoutPath, KlayDiag *diag) {
+    #define FIN(msg, help) do { KlayDiag_Add(diag, KLAY_SEV_ERROR, 0, 1, L"E-JMT-VALUE", msg, help); return false; } while (0)
+    if (!sl->dictFile[0]) {
+        KlayDiag_Add(diag, KLAY_SEV_ERROR, 0, 1, L"E-JMT-DICT", L"a dictionary layout must say which dictionary it uses", L"add 'dictionary name.jdb'");
+        return false;
+    }
+    // 후보 사전과 변환 글쇠는 함께 있어야 한다 — 하나만 있으면 무엇을 뜻하는지 알 수 없다
+    if ((sl->candFile[0] != 0) != (sl->convertVk != 0))
+        FIN(sl->candFile[0] ? L"a candidate dictionary needs a convert key" : L"a convert key needs a candidate dictionary",
+            L"write both a candidate dictionary and a convert key");
+    if (sl->zh && sl->ja) FIN(L"a layout is Chinese or Japanese, not both", L"keep one of the two");
+    if (sl->connFile[0] && !sl->ja) FIN(L"the connection table is for the Japanese style", L"add the Japanese style or remove it");
+    if (sl->ja && !sl->candFile[0]) FIN(L"the Japanese style needs a candidate dictionary", L"add a candidate dictionary and a convert key");
+    if (sl->zh && !sl->candFile[0]) FIN(L"the Chinese style needs a candidate dictionary", L"add a candidate dictionary and a convert key");
+    #undef FIN
+    return SeqLayout_OpenDict(sl, layoutPath, diag);
+}
 
+// 옛 3판 줄 (rubrakey --convert 만 읽는다)
+SeqLayout *SeqLayout_LoadFromLines(const KlayLines *L, const wchar_t *layoutPath, KlayDiag *diag) {
+    SeqLayout *sl = SeqLayout_New();
+    if (!sl) return NULL;
+    bool bad = false;
     bool inMacro = false;   // 매크로 블록의 단계 줄은 앞단 조합이 읽는다
     wchar_t line[256];
+    static const struct { const wchar_t *key; const wchar_t *what; int words; } kMap[] = {
+        { L"Dictionary", L"dictionary", 1 }, { L"Candidates", L"candidates", 1 }, { L"ConvertKey", L"convertkey", 1 },
+        { L"OnUnmatched", L"onunmatched", 1 }, { L"Chinese", L"chinese", 1 }, { L"Japanese", L"japanese", 1 },
+        { L"Connection", L"connection", 1 }, { L"Tones", L"tones", 1 }, { L"Scheme", L"scheme", 2 }, { NULL, NULL, 0 } };
     for (int li = 0; li < L->n; li++) {
         lstrcpynW(line, L->v[li].text, 256);
         const int lineno = L->v[li].line;
@@ -57,119 +161,26 @@ SeqLayout *SeqLayout_LoadFromLines(const KlayLines *L, const wchar_t *layoutPath
         if (swscanf(p, L"Name = %63l[^\n]", sl->name) == 1) { TrimEnds(sl->name); continue; }
         if (!wcsncmp(p, L"Sequence", 8)) {
             // 오너 결정 2026-09-23: 표는 자판 파일 안에 두지 않는다 — 조용히 무시하지 않고 막는다.
-            FAIL(col0, L"E-JMT-SEQ-INLINE", L"a layout file cannot hold the table itself",
-                 L"put the entries in a dictionary source (.jdt), build it with 'rubrakey --build-dict' and write 'Dictionary = name.jdb'");
+            KlayDiag_Add(diag, KLAY_SEV_ERROR, lineno, col0, L"E-JMT-SEQ-INLINE", L"a layout file cannot hold the table itself",
+                         L"put the entries in a dictionary source (.jdt), build it with 'rubrakey --build-dict' and write 'Dictionary = name.jdb'");
+            bad = true;
             continue;
         }
-        if (!wcsncmp(p, L"Dictionary", 10)) {
-            wchar_t file[64] = {0};
-            if (swscanf(p, L"Dictionary = %63l[^\n]", file) != 1) {
-                FAIL(col0, L"E-JMT-DICT", L"Dictionary needs a file name", L"Dictionary = romaji-kana.jdb");
-                continue;
-            }
-            TrimEnds(file);
-            if (sl->dictFile[0]) { FAIL(col0, L"E-JMT-DICT", L"this layout already has a dictionary", L"one Dictionary line per layout"); continue; }
-            if (!Config_IsSafeDictFileName(file)) {
-                FAIL(col0, L"E-JMT-DICT", L"the dictionary must be a plain file name ending in .jdb",
-                     L"no folders in the name - the file lives beside the layout or in the dictionary folder");
-                continue;
-            }
-            lstrcpynW(sl->dictFile, file, 64);
-            continue;
+        bool handled = false;
+        for (int k = 0; kMap[k].key; k++) {
+            size_t kl = wcslen(kMap[k].key);
+            if (wcsncmp(p, kMap[k].key, kl) || (p[kl] != L' ' && p[kl] != L'\t' && p[kl] != L'=')) continue;
+            handled = true;
+            wchar_t a[64] = {0}, b2[64] = {0};
+            const wchar_t *eq = wcschr(p, L'=');
+            int got = eq ? swscanf(eq + 1, L"%63ls %63ls", a, b2) : 0;
+            if (got < kMap[k].words) {
+                KlayDiag_Add(diag, KLAY_SEV_ERROR, lineno, col0, L"E-JMT-VALUE", L"this line needs a value", NULL);
+                bad = true;
+            } else if (!SeqLayout_Set(sl, kMap[k].what, a, kMap[k].words == 2 ? b2 : NULL, diag, lineno, col0)) bad = true;
+            break;
         }
-        if (!wcsncmp(p, L"Candidates", 10)) {
-            wchar_t file[64] = {0};
-            if (swscanf(p, L"Candidates = %63l[^\n]", file) != 1) {
-                FAIL(col0, L"E-JMT-DICT", L"Candidates needs a file name", L"Candidates = words.jdb");
-                continue;
-            }
-            TrimEnds(file);
-            if (sl->candFile[0]) { FAIL(col0, L"E-JMT-DICT", L"this layout already has a candidate dictionary", NULL); continue; }
-            if (!Config_IsSafeDictFileName(file)) {
-                FAIL(col0, L"E-JMT-DICT", L"the candidate dictionary must be a plain file name ending in .jdb", NULL);
-                continue;
-            }
-            lstrcpynW(sl->candFile, file, 64);
-            continue;
-        }
-        if (!wcsncmp(p, L"ConvertKey", 10)) {
-            wchar_t v[32] = {0};
-            if (swscanf(p, L"ConvertKey = %31ls", v) != 1) {
-                FAIL(col0, L"E-JMT-VALUE", L"ConvertKey needs a key name", L"ConvertKey = space | tab | hanja | convert | f9");
-                continue;
-            }
-            sl->convertVk = ConvertKeyVk(v);
-            if (!sl->convertVk)
-                FAIL(col0, L"E-JMT-VALUE", L"this key cannot be the convert key",
-                     L"ConvertKey = space | tab | hanja | convert | f9");
-            continue;
-        }
-        if (!wcsncmp(p, L"OnUnmatched", 11)) {
-            wchar_t v[32] = {0};
-            if (swscanf(p, L"OnUnmatched = %31ls", v) != 1)
-                FAIL(col0, L"E-JMT-VALUE", L"OnUnmatched needs a value", L"OnUnmatched = flush | cancel");
-            else if (!_wcsicmp(v, L"flush"))  sl->onUnmatched = SEQ_UNMATCHED_FLUSH;
-            else if (!_wcsicmp(v, L"cancel")) sl->onUnmatched = SEQ_UNMATCHED_CANCEL;
-            else FAIL(col0, L"E-JMT-VALUE", L"OnUnmatched must be flush or cancel",
-                      L"flush types the pending letters, cancel drops them");
-            continue;
-        }
-        if (!wcsncmp(p, L"Chinese", 7)) {   // 중국어 병음 방식 (2026-10-03): 치는 동안 후보, 끊기, 문장부호, 날짜…
-            wchar_t v[32] = {0};
-            if (swscanf(p, L"Chinese = %31ls", v) != 1)
-                FAIL(col0, L"E-JMT-VALUE", L"Chinese needs a value", L"Chinese = simplified | traditional");
-            else if (!_wcsicmp(v, L"simplified"))  sl->zh = SEQ_ZH_SIMPLIFIED;
-            else if (!_wcsicmp(v, L"traditional")) sl->zh = SEQ_ZH_TRADITIONAL;
-            else FAIL(col0, L"E-JMT-VALUE", L"Chinese must be simplified or traditional",
-                      L"it picks the punctuation and date forms; the dictionary decides the characters");
-            continue;
-        }
-        if (!wcsncmp(p, L"Japanese", 8)) {   // 일본어 방식 (0.70.0, RFC-0021): 문구 치환, 가나 꼴, F6~F10, 엔터 확정
-            wchar_t v[32] = {0};
-            if (swscanf(p, L"Japanese = %31ls", v) != 1 || _wcsicmp(v, L"yes"))
-                FAIL(col0, L"E-JMT-VALUE", L"Japanese takes yes", L"Japanese = yes");
-            else sl->ja = 1;
-            continue;
-        }
-        if (!wcsncmp(p, L"Connection", 10)) {   // 연결 비용 표 (RFC-0022): Connection = 표.jdc — 일본어 방식의 래티스
-            wchar_t file[64] = {0};
-            size_t fl = 0;
-            if (swscanf(p, L"Connection = %63ls", file) != 1 || (fl = wcslen(file)) < 5 || _wcsicmp(file + fl - 4, L".jdc"))
-                FAIL(col0, L"E-JMT-DICT", L"Connection needs a plain .jdc file name", L"Connection = japanese-conn.jdc");
-            else lstrcpynW(sl->connFile, file, 64);
-            continue;
-        }
-        if (!wcsncmp(p, L"Tones", 5)) {   // 성조 병음 사전 (0.66.0): Tones = 표.jdb
-            wchar_t file[64] = {0};
-            if (swscanf(p, L"Tones = %63ls", file) != 1 || !Config_IsSafeDictFileName(file)) {
-                FAIL(col0, L"E-JMT-DICT", L"Tones needs a plain .jdb file name", L"Tones = chinese-simplified-tones.jdb");
-                continue;
-            }
-            lstrcpynW(sl->toneFile, file, 64);
-            continue;
-        }
-        if (!wcsncmp(p, L"Scheme", 6)) {   // 쌍병 글쇠 표 (2026-10-03): Scheme = 이름 파일.jdb — 자판 선택(Keys)이 이름으로 고른다
-            wchar_t nm[16] = {0}, file[64] = {0};
-            if (swscanf(p, L"Scheme = %15ls %63ls", nm, file) != 2) {
-                FAIL(col0, L"E-JMT-VALUE", L"Scheme needs a name and a key table", L"Scheme = xiaohe chinese-simplified-xiaohe.jdb");
-                continue;
-            }
-            bool okName = true;
-            for (const wchar_t *q = nm; *q; q++) if (!(*q >= L'a' && *q <= L'z')) okName = false;
-            if (!okName) { FAIL(col0, L"E-JMT-VALUE", L"a scheme name is lowercase letters", L"xiaohe, ziranma, microsoft"); continue; }
-            if (sl->nScheme >= SEQ_MAX_SCHEMES) { FAIL(col0, L"E-JMT-VALUE", L"too many schemes", L"up to 4 Scheme lines"); continue; }
-            if (!Config_IsSafeDictFileName(file)) {
-                FAIL(col0, L"E-JMT-DICT", L"the key table must be a plain file name ending in .jdb", NULL);
-                continue;
-            }
-            for (int i = 0; i < sl->nScheme; i++)
-                if (!wcscmp(sl->schemeName[i], nm)) { FAIL(col0, L"E-JMT-VALUE", L"this scheme name is used twice", NULL); okName = false; }
-            if (!okName) continue;
-            lstrcpynW(sl->schemeName[sl->nScheme], nm, 16);
-            lstrcpynW(sl->schemeFile[sl->nScheme], file, 64);
-            sl->nScheme++;
-            continue;
-        }
+        if (handled) continue;
         if (!wcsncmp(p, L"Engine", 6)) continue;        // 통합 로더가 이미 읽었다
         if (!wcsncmp(p, L"Key ", 4) || !wcsncmp(p, L"Chord ", 6) || !wcsncmp(p, L"Hold ", 5)
             || !wcsncmp(p, L"Layer ", 6) || !wcsncmp(p, L"Macro ", 6) || !_wcsicmp(p, L"EndMacro")
@@ -178,49 +189,14 @@ SeqLayout *SeqLayout_LoadFromLines(const KlayLines *L, const wchar_t *layoutPath
         if (KlayHeader_IsKnownKey(p)) continue;
         if (Klay_UnknownLine(diag, p, lineno, col0, kSeqDirectives)) bad = true;
     }
-    #undef FAIL
     if (diag) diag->curFile = NULL;
-
-    if (!bad && !sl->dictFile[0]) {
-        KlayDiag_Add(diag, KLAY_SEV_ERROR, 0, 1, L"E-JMT-DICT",
-                     L"a sequence layout must say which dictionary it uses", L"add 'Dictionary = name.jdb'");
-        bad = true;
-    }
 
     if (!bad && ChordLayout_LinesHaveChords(L)) {   // §6.3: 앞단 조합 인식기가 있는 자판
         ChordLayout *cl = ChordLayout_LoadFromLinesEx(L, diag, true);
         if (cl) sl->chord = cl;
         else bad = true;
     }
-    if (!bad && (sl->candFile[0] != 0) != (sl->convertVk != 0)) {
-        // 후보 사전과 변환 글쇠는 함께 있어야 한다 — 하나만 있으면 무엇을 뜻하는지 알 수 없다
-        KlayDiag_Add(diag, KLAY_SEV_ERROR, 0, 1, L"E-JMT-VALUE",
-                     sl->candFile[0] ? L"a candidate dictionary needs a convert key"
-                                     : L"a convert key needs a candidate dictionary",
-                     L"write both 'Candidates = words.jdb' and 'ConvertKey = space'");
-        bad = true;
-    }
-    if (!bad && sl->zh && sl->ja) {
-        KlayDiag_Add(diag, KLAY_SEV_ERROR, 0, 1, L"E-JMT-VALUE", L"a layout is Chinese or Japanese, not both",
-                     L"keep one of the two lines");
-        bad = true;
-    }
-    if (!bad && sl->connFile[0] && !sl->ja) {
-        KlayDiag_Add(diag, KLAY_SEV_ERROR, 0, 1, L"E-JMT-VALUE", L"Connection is for the Japanese style", L"add 'Japanese = yes' or remove the line");
-        bad = true;
-    }
-    if (!bad && sl->ja && !sl->candFile[0]) {
-        KlayDiag_Add(diag, KLAY_SEV_ERROR, 0, 1, L"E-JMT-VALUE", L"the Japanese style needs a candidate dictionary",
-                     L"add 'Candidates = words.jdb' and 'ConvertKey = space'");
-        bad = true;
-    }
-    if (!bad && sl->zh && !sl->candFile[0]) {
-        KlayDiag_Add(diag, KLAY_SEV_ERROR, 0, 1, L"E-JMT-VALUE", L"the Chinese style needs a candidate dictionary",
-                     L"add 'Candidates = words.jdb' and 'ConvertKey = space'");
-        bad = true;
-    }
-    if (!bad && !SeqLayout_OpenDict(sl, layoutPath, diag)) bad = true;
-
+    if (!bad && !SeqLayout_Finish(sl, layoutPath, diag)) bad = true;
     if (bad) { SeqLayout_Free(sl); return NULL; }
     return sl;
 }

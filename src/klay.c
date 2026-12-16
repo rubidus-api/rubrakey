@@ -50,7 +50,7 @@ static void Prescan(const KlayLines *L, wchar_t *type, wchar_t *engine, wchar_t 
         else if (!wcscmp(key, L"Id"))               lstrcpynW(m->id, v, 64);
         else if (!wcscmp(key, L"Version"))          lstrcpynW(m->version, v, 32);
         else if (!wcscmp(key, L"Author"))           lstrcpynW(m->author, v, 128);
-        else if (!wcscmp(key, L"License"))          lstrcpynW(m->license, v, 64);
+        else if (!wcscmp(key, L"License"))          lstrcpynW(m->license, v, 160);
         else if (!wcscmp(key, L"Homepage"))         lstrcpynW(m->homepage, v, 160);
         else if (!wcscmp(key, L"Description"))      lstrcpynW(m->description, v, 160);
         else if (!wcscmp(key, L"Locale"))           lstrcpynW(m->locale, v, 16);
@@ -167,23 +167,28 @@ static bool LoadStatic(const KlayLines *L, LayoutConfig *out, KlayDiag *diag) {
 }
 
 
+static bool LoadAny(const wchar_t *path, LayoutConfig *out, KlayDiag *diag, KlayMeta *meta, bool rkeOnly);
+
 bool Klay_Load(const wchar_t *path, LayoutConfig *out, KlayDiag *diag) {
-    return Klay_LoadEx(path, out, diag, NULL);
+    return LoadAny(path, out, diag, NULL, true);
+}
+bool Klay_LoadEx(const wchar_t *path, LayoutConfig *out, KlayDiag *diag, KlayMeta *meta) {
+    return LoadAny(path, out, diag, meta, true);
+}
+bool Klay_LoadLegacy(const wchar_t *path, LayoutConfig *out, KlayDiag *diag, KlayMeta *meta) {
+    return LoadAny(path, out, diag, meta, false);
 }
 
-bool Klay_LoadEx(const wchar_t *path, LayoutConfig *out, KlayDiag *diag, KlayMeta *meta) {
+static bool LoadAny(const wchar_t *path, LayoutConfig *out, KlayDiag *diag, KlayMeta *meta, bool rkeOnly) {
     KlayDiag local;
     if (!diag) diag = &local;   // 파서는 FormatVersion 문맥이 필요하다 (호출자가 진단을 원치 않아도)
     KlayDiag_Init(diag);
-    // 자판 정의 언어 v4 (RFC-0018): 겉모습이 아예 다르므로 먼저 가려낸다. v4 인데 읽지 못하면
-    // 옛 파서로 되돌아가지 않는다 — 다른 문법으로 읽으면 조용히 다른 자판이 된다.
+    // .rke (RFC-0026) 와 v4 (RFC-0018): 겉모습이 아예 다르므로 먼저 가려낸다. 읽지 못하면 옛 파서로
+    // 되돌아가지 않는다 — 다른 문법으로 읽으면 조용히 다른 자판이 된다.
     {
-        bool isV4 = false;
-        if (LowBuild_LoadFile(path, out, diag, &isV4)) {
-            if (meta) { memset(meta, 0, sizeof *meta); meta->formatVersion = 4; }
-            return true;
-        }
-        if (isV4) return false;
+        int kind = LOWB_OLD;
+        if (LowBuild_LoadFile(path, out, diag, &kind, rkeOnly, meta)) return true;
+        if (kind != LOWB_OLD || rkeOnly) return false;
     }
     KlayMeta m; memset(&m, 0, sizeof(m)); m.formatVersion = 1;
     HeaderLines hl0 = {0};

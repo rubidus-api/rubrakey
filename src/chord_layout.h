@@ -37,10 +37,12 @@ typedef enum {
     CA_CANCEL,          // cancel actions: 연속 동작 정지·드래그 해제·대기 중 원샷 취소·매크로 취소
     CA_MACRO,           // macro <이름>: 유한한 동작열 실행 (p1 = 매크로 번호)
     // ── 3판 입력 자판 (RFC-0016 §6.3) — 반드시 끝에 붙인다(구운 자판이 번호를 싣는다) ──
-    CA_SYMBOL           // symbol "...": OS 재주입 없이 **현재 엔진**으로 보내는 논리 입력.
+    CA_SYMBOL,          // symbol "...": OS 재주입 없이 **현재 엔진**으로 보내는 논리 입력.
                         //   입력 자판(`Type = input`)에서만 쓸 수 있고, 만들어진 symbol 은 다시
                         //   조합 인식기로 돌아가지 않는다(무한 재귀 없음).
+    CA_RESET            // reset <층>: 걸려 있는 것(원샷 수정키·층, 연속 포인터, 끌기, 매크로)을 모두 풀고 그 층으로
 } ChordActionType;
+#define CA_LAST CA_RESET
 
 // ── 3판 매크로 (RFC-0016 §6.6): 이름 붙인 정적 동작열. 반복·조건·외부 실행은 없다 ──────────
 #define CL_MAX_MACROS   8
@@ -53,10 +55,14 @@ typedef enum {
 #define MS_WAIT     3           // p1 = ms
 #define MS_WITH     4           // mod = 누를 수정키
 #define MS_ENDWITH  5
-typedef struct {
+typedef struct {             // 12 B (RFC-0026 §5)
     unsigned char kind;
-    int vk, mod, p1, p2, prof;
-    unsigned short textOff, textLen;
+    unsigned char vk;          // MS_KEY = 가상키, MS_PTR = CA_PTR_*
+    unsigned char mod;
+    signed char prof;
+    short p1, p2;              // MS_KEY 의 p1 = 확장키, MS_WAIT 의 p1 = ms
+    unsigned short text;       // MS_TEXT: 글자 풀의 자리
+    unsigned short pad;
 } ChordMacroStep;
 typedef struct { wchar_t name[32]; int first, count; } ChordMacro;
 
@@ -66,44 +72,73 @@ typedef struct { wchar_t name[32]; int first, count; } ChordMacro;
 #define CPROF_FAST   2
 #define CPROF_SCROLL 3
 
+// 해석기가 채우는 조합 하나 (도구 쪽). 실행 표에는 ChordLayout_Pack 으로 줄여 넣는다.
 typedef struct {
     unsigned mask;         // 눌린 글쇠 비트마스크
     int layer;             // 이 조합이 속한 레이어
     int isHold;            // 1이면 이 조합의 hold 동작 (Hold 지시문). 0이면 tap 동작 (Chord)
     ChordActionType act;
-    wchar_t text[256];     // CA_TEXT (2판은 23자까지, 3판은 줄 한도까지 — RFC-0016 §6.7)
+    wchar_t text[256];     // CA_TEXT·CA_SYMBOL
     int vk;                // CA_KEY
     int keyExt;            // CA_KEY 확장키 여부 (화살표·오른쪽 모디파이어·키패드 Enter/÷ 등)
     int mod;               // CA_MOD_ONESHOT 비트마스크 / CA_KEY 시 함께 적용
-    int targetLayer;       // CA_LAYER_*
+    int targetLayer;       // CA_LAYER_*·CA_RESET
     // CA_MOD_ONESHOT·CA_LAYER_ONESHOT 이 `Hold` 에 붙었을 때: 0 = momentary(누르고 있는 동안만),
     // 1 = oneshot(길게 눌러 걸어 두고, 떼어도 **다음 조합 하나**에 적용된다 — RFC-0016 §6.2).
     int holdOneshot;
     int p1, p2;            // 마우스 파라미터 (3판 포인터: move/wheel = dx,dy / btn = 버튼,동작)
     int prof;              // 3판 포인터 속도 프로필 (CPROF_*)
+} ChordDraft;
+
+// 실행 표의 조합 하나 — 20 B (RFC-0026 §5). 글자는 자판마다 하나인 글자 풀에 있다(ChordLayout_Text).
+typedef struct {
+    unsigned mask;
+    unsigned short text;       // 글자 풀의 자리 (0 = 빈 글자)
+    signed char layer, targetLayer;
+    unsigned char isHold, act, vk, mod;
+    unsigned char keyExt, holdOneshot;
+    signed char prof;
+    short p1, p2;              // ChordLayout_ValidActionParams 의 범위는 ±12000 — short 에 든다
 } ChordEntry;
 
 // 3판 조합 판정 정책 (RFC-0016 §7.1)
 #define CHORD_HOLD_INTERRUPT 0   // 상위 조합 가능성이 없어진 뒤 다른 키가 눌리면 hold 확정 (1·2판 동작과 같다)
 #define CHORD_HOLD_TIMEOUT   1   // HoldTermMs 가 지나야 hold
 
+#define CL_MAX_TEXT 65535   // 글자 풀 (u16 자리)
+
 typedef struct ChordLayout {
     wchar_t name[64];
     ChordMacro macros[CL_MAX_MACROS];
     ChordMacroStep steps[CL_MAX_STEPS];
-    wchar_t macroText[CL_MACRO_TEXT];
-    int macroCount, stepCount, macroTextLen;
+    int macroCount, stepCount;
     int v3;                          // FormatVersion 3 — 3판 문법·판정 (1·2판은 기존 동작 유지, §7.1)
     int comboTermMs;                 // 3판: 첫 down 뒤 이 시간 안(경계 포함)이면 더 큰 조합을 기다린다
     int holdTermMs;                  // 3판: tap/hold 판정 시간
     int holdPolicy;                  // CHORD_HOLD_INTERRUPT / CHORD_HOLD_TIMEOUT
-    int keyBit[128];                 // ASCII 산출문자 → 비트(0..31), -1 = 코드 글쇠 아님
+    signed char keyBit[128];         // ASCII 산출문자 → 비트(0..31), -1 = 코드 글쇠 아님
     wchar_t layerNames[CL_MAX_LAYERS][32];
     int layerCount;
-    int chordCount;                  // ★chords[] 앞에 둘 것 — 로더가 정확 크기(offsetof(chords)+n)로
-                                     //   축소 할당하므로, 배열 뒤에 두면 잘려나간다(RFC-0011 P0)
-    ChordEntry chords[CL_MAX_CHORDS];
+    // 조합은 층 순서로 놓인다(층 안에서는 적은 순서). layerFirst[l] ~ layerFirst[l+1] 이 층 l 의 조합이다.
+    //   ChordLayout_Finish 가 정렬하고 채운다 — 찾기는 그 층 안에서만 한다.
+    unsigned short layerFirst[CL_MAX_LAYERS + 1];
+    bool finished;
+    wchar_t *text;                   // 글자 풀: 0 자리는 빈 글자, 글자마다 NUL 로 끝난다. 같은 글자는 한 번만 둔다
+    int textLen, textCap;
+    int chordCap;                    // 해석 중 chords[] 의 칸 수 (Finish 뒤에는 chordCount)
+    int chordCount;
+    ChordEntry chords[];             // 정확히 chordCount 개 (RFC-0011 P0·RFC-0020 F2)
 } ChordLayout;
+
+// 표 만들기 (도구 쪽과 읽개가 함께 쓴다)
+ChordLayout *ChordLayout_New(int chordCap);                       // 빈 표: keyBit -1, base 층 하나
+int  ChordLayout_Intern(ChordLayout *cl, const wchar_t *s);      // 글자를 풀에 넣고 자리를 돌려준다 (-1 = 가득)
+bool ChordLayout_Pack(ChordLayout *cl, const ChordDraft *d, ChordEntry *out);   // 범위를 넘으면 false
+bool ChordLayout_Add(ChordLayout *cl, const ChordDraft *d);      // Pack + 맨 뒤에 붙이기
+ChordLayout *ChordLayout_Finish(ChordLayout *cl);                // 층 순서로 놓고, 딱 맞게 줄인다
+static inline const wchar_t *ChordLayout_Text(const ChordLayout *cl, unsigned short at) {
+    return (cl->text && at < (unsigned)cl->textLen) ? cl->text + at : L"";
+}
 
 // 런타임 상태
 typedef struct {
@@ -152,10 +187,13 @@ bool ChordLayout_LinesHaveChords(const KlayLines *L);
 // 동작의 뜻을 두 번 적지 않으려고, v4 빌더는 폼을 3판 동작 **문자열**로 되적어 이 두 함수에 넘긴다.
 //   rhs 예: `text "the"` · `key back` · `oneshot mod(shift)` · `momentary layer(num)` · `macro sign`
 // 0 이면 성공, 아니면 사유 코드(PA_*). isHold 는 Hold 자리인지, forInput 은 입력 자판인지.
-int ChordLayout_ActionText(ChordLayout *cl, ChordEntry *e, const wchar_t *rhs, int isHold, bool forInput);
+int ChordLayout_ActionText(ChordLayout *cl, ChordDraft *e, const wchar_t *rhs, int isHold, bool forInput);
 int ChordLayout_MacroStepText(ChordLayout *cl, ChordMacroStep *st, const wchar_t *line, int *withDepth);
 int ChordLayout_LayerId(ChordLayout *cl, const wchar_t *name);   // 없으면 만든다. 가득 차면 -1
 bool ChordLayout_ValidActionParams(ChordActionType act, int p1, int p2);
+// 거꾸로 (도구 쪽, .rke 로 옮길 때): 가상키 → 키 이름, 수정키 비트 하나 → 이름
+bool ChordLayout_KeyName(int vk, int ext, wchar_t *out, size_t cap);
+const wchar_t *ChordLayout_ModName(int bit);
 void ChordLayout_Free(ChordLayout *cl);
 
 void ChordKb_Init(ChordKbContext *c);

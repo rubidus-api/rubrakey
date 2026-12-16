@@ -2,6 +2,7 @@
 #include "lowlay_check.h"
 #include "hangul_layout.h"
 #include "config.h"
+#include "klay.h"
 
 // ── 자판 정의 언어 v4 → 엔진이 쓰는 표 (RFC-0018 P3) ────────────────────────────
 // 검사까지 끝난 폼 트리를 **실제 자판**으로 짓는다.
@@ -19,4 +20,7 @@ bool LowBuild_Chord(const LowTree *t, const LowCheckResult *c, struct ChordLayou
 bool LowBuild_Hangul(const LowTree *t, const LowCheckResult *c, HangulLayout *out, KlayDiag *diag);
 // 파일 하나를 읽어 LayoutConfig 로. v4 가 아니면 거짓(그러면 호출자가 옛 경로로 간다).
 // isV4 로 "이 파일이 v4 였는가"를 알린다 — v4 인데 실패하면 호출자가 옛 경로로 되돌아가면 안 된다.
-bool LowBuild_LoadFile(const wchar_t *path, LayoutConfig *out, KlayDiag *diag, bool *isV4);
+// kind(NULL 허용): 0 = 옛 꼴(1~3판), 1 = v4, 2 = .rke. rkeOnly 면 .rke 가 아닌 글월은 E-RKE-OLD 로 거부한다
+//   (RFC-0026 D2 — 옛 꼴은 rubrakey --convert 만 읽는다). meta(NULL 허용): 머리부 글월 (name·abbrev 는 out 에 있다)
+enum { LOWB_OLD = 0, LOWB_V4 = 1, LOWB_RKE = 2 };
+bool LowBuild_LoadFile(const wchar_t *path, LayoutConfig *out, KlayDiag *diag, int *kind, bool rkeOnly, KlayMeta *meta);

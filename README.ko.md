@@ -1,4 +1,4 @@
-**한국어** | [English](README.md) — **RubraKey v1.0.3** — [Pages](https://rubidus-api.github.io/rubrakey/) — [MSI](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-1.0.3.msi) · [ZIP](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-1.0.3.zip) · [Cleanup tool](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-cleanup-1.0.3.exe) · [Manual(en)](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-manual-1.0.3-en.pdf) · [Manual(ko)](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-manual-1.0.3-ko.pdf)
+**한국어** | [English](README.md) — **RubraKey v2.0.0** — [Pages](https://rubidus-api.github.io/rubrakey/) — [MSI](https://github.com/rubidus-api/rubrakey/releases/download/v2.0.0/rubrakey-2.0.0.msi) · [ZIP](https://github.com/rubidus-api/rubrakey/releases/download/v2.0.0/rubrakey-2.0.0.zip) · [Cleanup tool](https://github.com/rubidus-api/rubrakey/releases/download/v2.0.0/rubrakey-cleanup-2.0.0.exe) · [Manual(en)](https://github.com/rubidus-api/rubrakey/releases/download/v2.0.0/rubrakey-manual-2.0.0-en.pdf) · [Manual(ko)](https://github.com/rubidus-api/rubrakey/releases/download/v2.0.0/rubrakey-manual-2.0.0-ko.pdf)
 
 # <img src="docs/assets/icon.svg" alt="" width="32" height="32" align="absmiddle"> RubraKey (루브라키)
 
@@ -10,8 +10,13 @@ TSF(Text Services Framework) 텍스트 서비스입니다. Windows 에서 한글
 > **구버전 자모통(Jamotong)에서 이전·정리하기:**
 > RubraKey는 **[자모통(Jamotong)](https://rubidus-api.github.io/jamotong_ime/ko/)** ([GitHub 저장소](https://github.com/rubidus-api/jamotong_ime))에서 v1.0.0부터 리브랜딩되어 독립적으로 동작합니다. 기존 자모통이나 루브라키를 깔끔하게 제거하려면 아래 두 정리 도구를 이용하세요.
 >
-> - **루브라키 정리 도구 (루브라키 + 자모통 함께 삭제 가능):** **[rubrakey-cleanup-1.0.3.exe](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-cleanup-1.0.3.exe)** — 루브라키 모든 판을 지우며, **“구버전 자모통(Jamotong)도 함께 지우기”** 체크박스를 선택하면 자모통까지 한 번에 제거합니다.
+> - **루브라키 정리 도구 (루브라키 + 자모통 함께 삭제 가능):** **[rubrakey-cleanup-2.0.0.exe](https://github.com/rubidus-api/rubrakey/releases/download/v2.0.0/rubrakey-cleanup-2.0.0.exe)** — 루브라키 모든 판을 지우며, **“구버전 자모통(Jamotong)도 함께 지우기”** 체크박스를 선택하면 자모통까지 한 번에 제거합니다.
 > - **자모통 전용 완전 삭제 도구 (v0.76.10):** **[jamotong-cleanup-0.76.10.exe (Pages)](https://rubidus-api.github.io/jamotong_ime/downloads/jamotong-cleanup-0.76.10.exe)** · **[GitHub 릴리스 미러](https://github.com/rubidus-api/jamotong_ime/releases/download/v0.76.10/jamotong-cleanup-0.76.10.exe)** — 구버전 자모통만 단독으로 제거할 때 사용합니다(루브라키에 영향 없음).
+
+> [!NOTE]
+> **2.0.0 에서 자판 파일 형식이 바뀝니다.** 자판은 이제 `.rke` 로 적고 `.rkk` 로 굽습니다. 함께 배포되는 자판은 이미 바꿔 두었습니다.
+> 직접 만든 `.jmt` 자판은 더 이상 읽지 않으니 `rubrakey --convert 내자판.jmt` 나 관리자의 **File ▸ Convert an old .jmt layout** 으로 한 번
+> 바꿔 주세요. [`rke-format.ko.md`](rke-format.ko.md)와 설치 전에 쳐 볼 수 있는 [타자 연습장](https://rubidus-api.github.io/rubrakey/playground/custom.html)을 참고하세요.
 
 ## 장점
 
@@ -22,7 +27,7 @@ TSF(Text Services Framework) 텍스트 서비스입니다. Windows 에서 한글
   호스트가 알리는 문서 상태 플래그입니다.
 - 무간섭(직접 입력) 모드가 있습니다. 켜면 키를 하나도 가로채지 않아, 원격 데스크톱 너머의
   원격 PC IME 로 한글을 입력할 수 있습니다. 트레이 메뉴나 단축키로 켜고 끕니다.
-- 자판이 데이터입니다. 두벌식·세벌식 내장 외에 평문 `.jmt` 파일로 정적 리맵·한글 조합
+- 자판이 데이터입니다. 두벌식·세벌식 내장 외에 평문 `.rke` 파일로 정적 리맵·한글 조합
   자판·모아치기(조합) 자판을 정의할 수 있고, 설정을 내보낸 파일 하나로 다른 PC 에 그대로 옮겨집니다.
 - 한자 변환 데이터가 실용 규모입니다. 고유 한자 9,525자(인명용 표준 100%)·복합어 약
   2,200개·훈음 6,832자를 오프라인 파일로 담았습니다.
@@ -33,9 +38,9 @@ TSF(Text Services Framework) 텍스트 서비스입니다. Windows 에서 한글
 
 | | 최신 릴리스 (클릭 = 바로 다운로드) |
 |---|---|
-| **루브라키 설치 패키지 (권장)** | **[rubrakey-1.0.3.msi](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-1.0.3.msi)** — 두 번 눌러 설치(영어·한국어, 폴더 선택). **파일 하나**: 구성 요소 페이지에서 중국어 간체·번체·일본어를 체크하면 함께 설치됩니다(셋 다 약 21MB). 제거는 "설치된 앱"에서 |
-| 루브라키 zip (설치기 없음) | [rubrakey-1.0.3.zip](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-1.0.3.zip) — 같은 파일만 담았습니다. 손으로 두고 등록합니다([설치와 제거](https://rubidus-api.github.io/rubrakey/ko/manual/manual-01-install.html) 참고) |
-| **루브라키 정리 도구 (루브라키·자모통 삭제)** | **[rubrakey-cleanup-1.0.3.exe](https://github.com/rubidus-api/rubrakey/releases/download/v1.0.3/rubrakey-cleanup-1.0.3.exe)** — 이 PC 에서 루브라키의 **모든 판**을 지웁니다: 설치본, 설치기 없이 한 등록(zip)과 그것들이 남긴 것. **구버전 자모통(Jamotong)도 체크박스를 선택하면 함께 지울 수 있고**, 내 설정은 아래 칸을 체크할 때만 지워집니다. zip 을 푼 폴더에서는 `rubrakey*` 파일을 지우고, README·LICENSE 같은 흔한 이름은 폴더 이름이 `RubraKey` 또는 `rubrakey-<판>` 이고 그 안에 프로그램이 있을 때만 지웁니다(`rubrakey_ime` 같은 소스 폴더 등은 그대로 두고 기록합니다). 실행 → 관리자 확인 → 모두 지우기; 재부팅하라고 하면 재부팅한 뒤 다시 실행하세요 |
+| **루브라키 설치 패키지 (권장)** | **[rubrakey-2.0.0.msi](https://github.com/rubidus-api/rubrakey/releases/download/v2.0.0/rubrakey-2.0.0.msi)** — 두 번 눌러 설치(영어·한국어, 폴더 선택). **파일 하나**: 구성 요소 페이지에서 중국어 간체·번체·일본어를 체크하면 함께 설치됩니다(셋 다 약 21MB). 제거는 "설치된 앱"에서 |
+| 루브라키 zip (설치기 없음) | [rubrakey-2.0.0.zip](https://github.com/rubidus-api/rubrakey/releases/download/v2.0.0/rubrakey-2.0.0.zip) — 같은 파일만 담았습니다. 손으로 두고 등록합니다([설치와 제거](https://rubidus-api.github.io/rubrakey/ko/manual/manual-01-install.html) 참고) |
+| **루브라키 정리 도구 (루브라키·자모통 삭제)** | **[rubrakey-cleanup-2.0.0.exe](https://github.com/rubidus-api/rubrakey/releases/download/v2.0.0/rubrakey-cleanup-2.0.0.exe)** — 이 PC 에서 루브라키의 **모든 판**을 지웁니다: 설치본, 설치기 없이 한 등록(zip)과 그것들이 남긴 것. **구버전 자모통(Jamotong)도 체크박스를 선택하면 함께 지울 수 있고**, 내 설정은 아래 칸을 체크할 때만 지워집니다. zip 을 푼 폴더에서는 `rubrakey*` 파일을 지우고, README·LICENSE 같은 흔한 이름은 폴더 이름이 `RubraKey` 또는 `rubrakey-<판>` 이고 그 안에 프로그램이 있을 때만 지웁니다(`rubrakey_ime` 같은 소스 폴더 등은 그대로 두고 기록합니다). 실행 → 관리자 확인 → 모두 지우기; 재부팅하라고 하면 재부팅한 뒤 다시 실행하세요 |
 | **구버전 자모통 전용 삭제 도구** | **[jamotong-cleanup-0.76.10.exe (Pages)](https://rubidus-api.github.io/jamotong_ime/downloads/jamotong-cleanup-0.76.10.exe)** · **[GitHub 미러](https://github.com/rubidus-api/jamotong_ime/releases/download/v0.76.10/jamotong-cleanup-0.76.10.exe)** — 구버전 **[자모통(Jamotong)](https://rubidus-api.github.io/jamotong_ime/ko/)** ([GitHub](https://github.com/rubidus-api/jamotong_ime))의 모든 판(MSI, 언어팩, zip/bat 등록, IMM32 `.ime`, 레지스트리)만 단독으로 깨끗이 지웁니다(RubraKey 에는 영향을 주지 않습니다) |
 
 전체 버전 목록·릴리스 노트: [Releases](https://github.com/rubidus-api/rubrakey/releases)
@@ -69,7 +74,7 @@ MSI 를 두 번 누르면 관리자 권한을 한 번 묻고(입력기는 기계
 - **문서마다 고르는 두 입력 경로**: 표준 TSF 문서는 글 안에서 밑줄로 조합합니다. 레거시(CUAS·IMM32 브리지)와
   단명 문서(크롬·엣지 포함)는 완성된 음절만 넣고, 조합 중인 음절은 캐럿 옆 떠 있는 칩에 보여 줍니다(글꼴·크기 설정
   가능). 다른 곳을 누르면 칩의 음절은 친 자리에 확정됩니다.
-- **자판**: 두벌식·세벌식(최종) 내장, `.jmt` 파일로 사용자 자판 추가 — 정적 리맵/한글 조합
+- **자판**: 두벌식·세벌식(최종) 내장, `.rke` 파일로 사용자 자판 추가 — 정적 리맵/한글 조합
   자판/모아치기 자판(레이어·탭-홀드·마우스 동작, [사용자 자판](https://rubidus-api.github.io/rubrakey/ko/manual/manual-03-layouts.html) 참고).
 - **한자 변환**: 조합 중 음절 + 한자 키 → 후보 창(훈음 표시; 훈음이 없는 한자는 음만 보이고
   `U+XXXX` 로 떨어지지 않습니다) — 또는 **글을 블록으로 고르고 한자 키**(레거시 앱에서도 됩니다).
@@ -84,7 +89,7 @@ MSI 를 두 번 누르면 관리자 권한을 한 번 묻고(입력기는 기계
   토글(`Ctrl+Alt+P`, 또는 트레이 아이콘 우클릭 메뉴)입니다. 켜져 있는 동안 아이콘이 Rubra 바탕 위의 은회색 줄표(`--`)로 바뀌고,
   자판 전환 키까지 원격으로 그대로 가서 원격 PC 의 IME 로 한글을 입력할 수 있습니다.
 - **관리 앱**(`rubrakey.exe`): 트레이 상주가 아니라 작업 표시줄·작업 관리자에 나오는 일반 앱입니다.
-  `.jmt` 자판 파일 열기/편집/검증, TSF 없이 입력 시험, 설정 창 열기를 한곳에서 합니다.
+  `.rke` 자판 파일 열기/편집/검증, TSF 없이 입력 시험, 설정 창 열기를 한곳에서 합니다.
 - 32/64비트 앱 모두 지원(각각의 DLL), Rubra 시리즈 `#9b1b30` 키캡 프로필 아이콘 및 자판별 트레이 타일.
 
 ## 배경
@@ -104,16 +109,18 @@ MSI 를 두 번 누르면 관리자 권한을 한 번 묻고(입력기는 기계
 
 ## 문서
 
-- **[사용 설명서](https://rubidus-api.github.io/rubrakey/ko/)** — 설치와 제거, 기본 사용법, 설정, 내 `.jmt` 자판 만들기
+- **[사용 설명서](https://rubidus-api.github.io/rubrakey/ko/)** — 설치와 제거, 기본 사용법, 설정, 내 `.rke` 자판 만들기
   ([English](https://rubidus-api.github.io/rubrakey/en/)). 판마다 PDF 를 릴리스에 붙입니다.
-- **[`jmt-format.ko.md`](jmt-format.ko.md)** — `.jmt` 자판 형식 전체 참조 ([English](jmt-format.md)).
+- **[`rke-format.ko.md`](rke-format.ko.md)** — `.rke` 자판 형식 전체 참조 ([English](rke-format.md)).
+- **[타자 연습장](https://rubidus-api.github.io/rubrakey/playground/)** — 함께 배포되는 자판으로 브라우저에서 연습하거나,
+  [내 `.rke` 를 붙여 넣고](https://rubidus-api.github.io/rubrakey/playground/custom.html) 설치 전에 쳐 볼 수 있다.
 - **[`winapi-c-ime-manual.ko.md`](winapi-c-ime-manual.ko.md)** — WinAPI 와 C 만으로 IME 를 만드는 종합 매뉴얼
   (COM 기초부터, 시행착오와 결론 포함; [English](winapi-c-ime-manual.md)).
 - **`examples/minimal-tip/`** — 동작하는 최소 TSF IME 예제(약 200줄). 처음 IME 를 만드는 분을 위한 것이며,
   개발자 매뉴얼 §0.5 가 안내합니다.
 - [CHANGELOG.md](CHANGELOG.md) — 버전별 변경 이력.
 
-**확장 정책**: 사용자 자판은 코드 없는 `.jmt` 데이터 형식으로 정의합니다 — 자판이 네이티브 코드를 실행하지
+**확장 정책**: 사용자 자판은 코드 없는 `.rke` 데이터 형식으로 정의합니다 — 자판이 네이티브 코드를 실행하지
 않습니다. `src/plugin_loader.h`의 DLL 플러그인 인터페이스는 **실험적이고 꺼져 있습니다**(자동으로 불러오지
 않음). TIP 는 모든 호스트 프로세스에 올라가므로 거기서 남의 코드를 실행하는 것은 안전하지 않습니다.
 
@@ -124,14 +131,14 @@ MinGW-w64 크로스 컴파일 (Linux에서):
 ```sh
 make            # dist/rubrakey.dll (x64)
 make win32      # dist/rubrakey32.dll (x86)
-make configapp  # dist/rubrakey.exe (관리 앱: .jmt 편집/설정/입력 테스트)
+make configapp  # dist/rubrakey.exe (관리 앱: .rke 편집/설정/입력 테스트)
 make cleanup    # dist/rubrakey-cleanup.exe (정리 도구)
 make stage      # 위 전부 빌드 + redist/(한자 데이터·자판) 를 dist/에 복사
                 #  → dist/ 가 설치할 파일 (설치 절의 --register 참고)
 ```
 
 `redist/`에는 실행에 필요한 재배포 데이터가 있습니다: 한자 독음 테이블(`hanja.txt`),
-훈음 표(`hanja_hunum.txt`), Unicode License 사본, 예제·배포 자판(`.jmt`).
+훈음 표(`hanja_hunum.txt`), Unicode License 사본, 예제·배포 자판(`.rke`).
 
 ## 라이선스
 

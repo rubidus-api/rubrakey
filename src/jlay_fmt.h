@@ -3,7 +3,7 @@
 //   한 곳에만 적어 두어, 쓰는 순서와 읽는 순서가 갈라지지 않게 한다.
 #include <string.h>
 
-#define JLAY_MAGIC       "JMTLAY\0\0"
+#define JLAY_MAGIC       "RBKKEYMP"   // .rkk (RFC-0026). 옛 .jmb 는 "JMTLAY\0\0" — 섞이지 않는다
 #define JLAY_HEADER      64
 #define JLAY_OFF_VERSION  8
 #define JLAY_OFF_KIND    12

@@ -25,7 +25,8 @@
 #include "hangul_layout.h"
 #include "chord.h"
 #include "chord_layout.h"
-#include "klay.h"      // Klay_Load + KlayDiag (레이아웃 검증)
+#include "klay.h"
+#include "rke_write.h"      // Klay_Load + KlayDiag (레이아웃 검증)
 #include "seq_layout.h"   // 순차 변환 자판 시험 (RFC-0016 §6.3)
 #include "setup_cmd.h"
 #include "jlay_build.h"   // 뜰 때 자판 굽기 (RFC-0016 P5b-2)
@@ -121,7 +122,7 @@ static void UpdateStatus(void) {
         _snwprintf(s, 256, L"Mode: INPUT TEST  |  Layout: %ls  (switch: Right Alt / Hangul / Shift+Space)",
                    (L && L->name) ? L->name : L"?");
     else
-        _snwprintf(s, 256, L"Mode: EDIT .jmt  |  File: %ls  (Tools ▸ Validate to check, Tools ▸ Test input to type)", fname);
+        _snwprintf(s, 256, L"Mode: EDIT .rke  |  File: %ls  (Tools ▸ Validate to check, Tools ▸ Test input to type)", fname);
     s[255] = L'\0';
     if (g_hStatus) SetWindowTextW(g_hStatus, s);
     wchar_t t[160];
@@ -214,6 +215,12 @@ static bool AutomataKeyDown(UINT vk, LPARAM lParam) {
             if (lr.type != JAMO_NONE) {
                 FsmResult r = Fsm_ProcessKey(&g_fsm, kc, L->kbdVariant, hl);
                 ApplyResult3(r.commitChar, r.commitTail, r.preeditChar);
+                return true;
+            }
+            if (hl && kc > 0 && kc < 128 && hl->chars[(int)kc]) {   // 그냥 글자 (B27): 음절을 확정하고 글자를 넣는다
+                wchar_t ch = hl->chars[(int)kc];
+                wchar_t c = g_fsm.state != STATE_EMPTY ? Fsm_Flush(&g_fsm) : 0;
+                if (c) ApplyResult3(c, ch, 0); else ApplyResult(ch, 0);
                 return true;
             }
             if (!IsModifierOrLock(vk) && g_fsm.state != STATE_EMPTY) {
@@ -366,9 +373,9 @@ static bool BrowseFile(bool save, wchar_t *path, int cch) {
     ofn.hwndOwner = g_hMain;
     ofn.lpstrFile = path;
     ofn.nMaxFile = cch;
-    ofn.lpstrFilter = L"RubraKey Layout (*.jmt)\0*.jmt\0All Files\0*.*\0";
+    ofn.lpstrFilter = L"RubraKey Layout (*.rke)\0*.rke\0All Files\0*.*\0";
     ofn.nFilterIndex = 1;
-    ofn.lpstrDefExt = L"jmt";
+    ofn.lpstrDefExt = L"rke";
     ofn.Flags = save ? OFN_OVERWRITEPROMPT : (OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST);
     return save ? GetSaveFileNameW(&ofn) : GetOpenFileNameW(&ofn);
 }
@@ -382,7 +389,7 @@ static void SetTestMode(bool on) {
     SetFocus(g_hEdit);
 }
 
-// 현재 에디터 내용을 임시 .jmt 로 저장해 검증한다 (RFC-0011 P1·P5). 임시 파일은 가능하면 **편집 중인 파일과
+// 현재 에디터 내용을 임시 .rke 로 저장해 검증한다 (RFC-0011 P1·P5). 임시 파일은 가능하면 **편집 중인 파일과
 // 같은 폴더**에 둔다 — 그래야 `Extends = ./base.jmt`·`Include` 의 상대 경로가 실제와 같게 풀린다.
 // keep != NULL 이면 성공한 자판을 넘겨준다(시험칸용). 보고 창은 show 일 때만.
 static bool CheckEditor(LayoutConfig *keep, bool show, const wchar_t *title) {
@@ -393,7 +400,7 @@ static bool CheckEditor(LayoutConfig *keep, bool show, const wchar_t *title) {
         wchar_t *slash = wcsrchr(dir, L'\\');
         if (slash) {   // 이름이 겹치지 않는 임시 파일 — 같은 이름의 사용자 파일을 덮어쓰지 않는다 (없는 이름일 때만 쓴다)
             *slash = L'\0';
-            _snwprintf(tmp, MAX_PATH, L"%ls\\~rubrakey-check-%lu-%lu.jmt", dir, GetCurrentProcessId(), GetTickCount());
+            _snwprintf(tmp, MAX_PATH, L"%ls\\~rubrakey-check-%lu-%lu.rke", dir, GetCurrentProcessId(), GetTickCount());
             tmp[MAX_PATH - 1] = L'\0';
             if (GetFileAttributesW(tmp) == INVALID_FILE_ATTRIBUTES) wrote = WriteFileUtf8FromEdit(tmp);
         }
@@ -401,7 +408,7 @@ static bool CheckEditor(LayoutConfig *keep, bool show, const wchar_t *title) {
     if (!wrote) {
         wchar_t tmpDir[MAX_PATH];
         if (!GetTempPathW(MAX_PATH, tmpDir)) { MessageBoxW(g_hMain, L"No temp path.", title, MB_ICONERROR); return false; }
-        _snwprintf(tmp, MAX_PATH, L"%lsrubrakey_validate.jmt", tmpDir); tmp[MAX_PATH - 1] = L'\0';
+        _snwprintf(tmp, MAX_PATH, L"%lsrubrakey_validate.rke", tmpDir); tmp[MAX_PATH - 1] = L'\0';
         if (!WriteFileUtf8FromEdit(tmp)) { MessageBoxW(g_hMain, L"Could not write a temporary file.", title, MB_ICONERROR); return false; }
     }
     LayoutConfig lc; memset(&lc, 0, sizeof(lc));
@@ -459,21 +466,28 @@ static void TryThisFile(void) {
     SetFocus(g_hTry);
 }
 
-// File ▸ New from built-in / New derived layout: 내장 자판을 편집기로 (RFC-0011 P5·P4).
+// File ▸ New from built-in / New derived layout: 내장 자판을 .rke 로 편집기에 (RFC-0011 P5, RFC-0026).
+//   .rke 에는 Extends 가 없다 — 파생 자판은 내장 자판 전체를 옮겨 적고 이름과 약자만 바꾼다.
 static void NewFromBuiltin(const wchar_t *name, bool derive) {
     static wchar_t text[16384];
     wchar_t why[200];
-    if (!Klay_BuiltinText(name, text, 16384, why, 200)) { MessageBoxW(g_hMain, why, L"New layout", MB_ICONERROR); return; }
+    wchar_t *rke = NULL;
+    if (!Rke_WriteBuiltin(name, &rke, why, 200)) { MessageBoxW(g_hMain, why, L"New layout", MB_ICONERROR); return; }
     if (derive) {
-        const wchar_t *type = (!wcsncmp(name, L"ko_", 3)) ? L"hangul" : L"static";
-        _snwprintf(text, 16384,
-            L"# A layout derived from the built-in %ls - write only what changes.\n"
-            L"#   Key x = C0     redefine a key (the later line wins)\n"
-            L"#   Key x = -      remove an inherited key\n"
-            L"FormatVersion = 2\nType = %ls\nExtends = @%ls\nName = my_%ls\nAbbrev = %lc%lcMY\n",
-            name, type, name, name, towupper(name[0]), towupper(name[1]));   // 아이콘: 위 = 언어(ko_→KO), 아래 = MY
-        text[16383] = L'\0';
-    }
+        // 첫 줄(rke 1.) 다음에 이름·약자를 새로 적고, 원래의 name·abbrev 줄은 뺀다
+        const wchar_t *body = wcschr(rke, L'\n');
+        size_t o = (size_t)_snwprintf(text, 16384,
+            L"rke 1.\nrem A layout made from the built-in %ls - change what you like.\nname my_%ls.\nabbrev %lc%lcMY.\n",
+            name, name, towupper(name[0]), towupper(name[1]));   // 아이콘: 위 = 언어(ko_→KO), 아래 = MY
+        for (const wchar_t *ln = body ? body + 1 : L""; *ln && o + 1 < 16384; ) {
+            const wchar_t *e = wcschr(ln, L'\n');
+            size_t len = e ? (size_t)(e - ln) + 1 : wcslen(ln);
+            if (wcsncmp(ln, L"name ", 5) && wcsncmp(ln, L"abbrev ", 7) && o + len < 16384) { wmemcpy(text + o, ln, len); o += len; }
+            ln += len;
+        }
+        text[o < 16384 ? o : 16383] = L'\0';
+    } else lstrcpynW(text, rke, 16384);
+    free(rke);
     // 편집기는 \r\n 을 줄바꿈으로 그린다
     static wchar_t crlf[20000];
     size_t o = 0;
@@ -484,16 +498,49 @@ static void NewFromBuiltin(const wchar_t *name, bool derive) {
     SetTestMode(false);
 }
 
-// File ▸ Export expanded: Extends/Include 를 푼 자립 파일로 저장 (--expand 와 같은 코드).
-static void ExportExpanded(void) {
-    if (!g_curFile[0]) { MessageBoxW(g_hMain, L"Save the layout first - relative Extends/Include paths need its folder.", L"Export expanded", MB_ICONINFORMATION); return; }
-    wchar_t out[MAX_PATH] = L"";
+// File ▸ Convert an old .jmt: rubrakey --convert 와 같은 코드 (RFC-0026 P1b). 옛 파일은 그대로 두고, 옮긴 .rke 가
+//   같은 자판으로 다시 읽힐 때만 남는다. 사용자 폴더의 .jmt 를 몰래 옮기지 않는다 (오너 결정 2026-12-16).
+static void ConvertOldLayout(void) {
+    wchar_t in[MAX_PATH] = L"", out[MAX_PATH] = L"";
+    OPENFILENAMEW ofn = {0};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = g_hMain;
+    ofn.lpstrFile = in;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrFilter = L"Old RubraKey / Jamotong layout (*.jmt)\0*.jmt\0All Files\0*.*\0";
+    ofn.lpstrTitle = L"Convert an old layout (.jmt)";
+    ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
+    if (!GetOpenFileNameW(&ofn)) return;
+    lstrcpynW(out, in, MAX_PATH);
+    wchar_t *dot = wcsrchr(out, L'.');
+    if (dot && !_wcsicmp(dot, L".jmt")) *dot = L'\0';
+    if (wcslen(out) + 5 > MAX_PATH) return;
+    wcscat(out, L".rke");
     if (!BrowseFile(true, out, MAX_PATH)) return;
-    WriteFileUtf8FromEdit(g_curFile);   // 편집 중인 내용을 원본에 먼저 저장
-    const wchar_t *argv[] = { L"rubrakey", L"--expand", g_curFile, L"-o", out };
+    // 덮어쓰기는 저장 창이 물었다. 그래도 옛 파일은 변환이 성공한 뒤에만 바꾼다 — 먼저 옆 이름으로 옮기고(그 이름도
+    //   --convert 가 다시 읽어 확인한다) 성공하면 바꿔 넣는다. 실패하면 사용자의 .rke 는 그대로다.
+    wchar_t tmp[MAX_PATH];
+    if (_snwprintf(tmp, MAX_PATH, L"%ls.~%lu.rke", out, GetCurrentProcessId()) < 0) return;
+    tmp[MAX_PATH - 1] = L'\0';
+    DeleteFileW(tmp);
+    const wchar_t *argv[] = { L"rubrakey", L"--convert", in, L"-o", tmp };
     static wchar_t log[4096]; log[0] = L'\0';
     int rc = KlayCli_Run(5, argv, CliCollect, log);
-    MessageBoxW(g_hMain, log[0] ? log : (rc == 0 ? L"Done." : L"Failed."), L"Export expanded", rc == 0 ? MB_ICONINFORMATION : MB_ICONERROR);
+    if (rc == 0 && !MoveFileExW(tmp, out, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DeleteFileW(tmp);
+        MessageBoxW(g_hMain, L"The layout was converted but could not replace the chosen file.", L"Convert an old layout", MB_ICONERROR);
+        return;
+    }
+    if (rc != 0) DeleteFileW(tmp);
+    MessageBoxW(g_hMain, log[0] ? log : (rc == 0 ? L"Done." : L"Failed."), L"Convert an old layout", rc == 0 ? MB_ICONINFORMATION : MB_ICONERROR);
+    if (rc == 0) {   // 옮긴 것을 편집기로
+        wchar_t *text = NULL;
+        if (ReadFileUtf8(out, &text)) {
+            SetEditText(text); free(text);
+            wcsncpy(g_curFile, out, MAX_PATH - 1); g_curFile[MAX_PATH - 1] = L'\0';
+            SetTestMode(false);
+        }
+    }
 }
 
 // File ▸ Install to my layouts: 검증한 뒤 %APPDATA%\RubraKey\layouts 에 넣는다 (원자적 복사, 덮어쓰기 확인).
@@ -522,7 +569,7 @@ static void ShowAbout(void) {
         L"RubraKey Manager\nVersion %ls\n\n"
         L"Pure C23 + WinAPI Korean IME (TSF).\n"
         L"Author: %ls\n%ls\n\n"
-        L"This app manages layouts and settings, edits/validates .jmt files, "
+        L"This app manages layouts and settings, edits/validates .rke layout files, "
         L"and tests input without TSF.%ls",
         RUBRAKEY_VERSION, RUBRAKEY_AUTHOR, RUBRAKEY_HOMEPAGE, note);
     msg[831] = L'\0';
@@ -566,7 +613,7 @@ static void OnCommand(int id) {
         case IDM_SETTINGS: SettingsUI_Show(&g_config); break;
         case IDM_VALIDATE: ValidateCurrent(); break;
         case IDM_TRYFILE:  TryThisFile(); break;
-        case IDM_EXPAND:   ExportExpanded(); break;
+        case IDM_EXPAND:   ConvertOldLayout(); break;
         case IDM_INSTALL:  InstallToMyLayouts(); break;
         case IDM_NEW_2BUL: NewFromBuiltin(L"ko_2bul", false); break;
         case IDM_NEW_3BUL: NewFromBuiltin(L"ko_3bul", false); break;
@@ -595,10 +642,10 @@ static HMENU BuildMenu(void) {
     AppendMenuW(nd, MF_STRING, IDM_DER_DV,   L"from Dvorak (Extends = @en_dvorak)");
     AppendMenuW(file, MF_POPUP, (UINT_PTR)nb, L"New &copy of a built-in layout");
     AppendMenuW(file, MF_POPUP, (UINT_PTR)nd, L"New &derived layout");
-    AppendMenuW(file, MF_STRING, IDM_OPEN,   L"&Open .jmt...\tCtrl+O");
+    AppendMenuW(file, MF_STRING, IDM_OPEN,   L"&Open .rke...\tCtrl+O");
     AppendMenuW(file, MF_STRING, IDM_SAVE,   L"&Save\tCtrl+S");
     AppendMenuW(file, MF_STRING, IDM_SAVEAS, L"Save &As...");
-    AppendMenuW(file, MF_STRING, IDM_EXPAND, L"&Export expanded (no Extends)...");
+    AppendMenuW(file, MF_STRING, IDM_EXPAND, L"&Convert an old .jmt layout...");
     AppendMenuW(file, MF_STRING, IDM_INSTALL, L"&Install to my layouts");
     AppendMenuW(file, MF_SEPARATOR, 0, NULL);
     AppendMenuW(file, MF_STRING, IDM_EXIT,   L"E&xit");

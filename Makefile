@@ -39,7 +39,7 @@ dist/rubrakey32.dll: $(SRCS) $(HEADERS) $(DEF) $(RCDEP)
 
 # 트레이 모니터링/설정 앱
 APP_SRCS = src/tray_app.c src/setup_cmd.c src/install_acl.c src/config.c src/layout.c src/fsm.c src/hangul_layout.c src/hangul_parse.c \
-           src/chord.c src/chord_layout.c src/chord_parse.c src/seq_layout.c src/seq_parse.c src/jdict.c src/jdict_build.c src/dict_import.c src/klc_import.c src/ngs_import.c src/utf8_write.c src/jlay.c src/jlay_build.c src/klay.c src/lowlay_lex.c src/lowlay_expr.c src/lowlay_parse.c src/lowlay_check.c src/lowlay_build.c src/lowlay_chord.c src/klay_diag.c src/klay_src.c src/klay_cli.c src/plugin_loader.c src/settings_ui.c src/settings_uia.c src/ui_server.c src/disk_version.c src/popup_style.c src/popup_style_win.c src/rbk_class.c
+           src/chord.c src/chord_layout.c src/chord_parse.c src/seq_layout.c src/seq_parse.c src/jdict.c src/jdict_build.c src/dict_import.c src/klc_import.c src/ngs_import.c src/utf8_write.c src/jlay.c src/jlay_build.c src/klay.c src/lowlay_lex.c src/lowlay_expr.c src/lowlay_parse.c src/rke_parse.c src/rke_write.c src/lowlay_check.c src/lowlay_build.c src/lowlay_chord.c src/klay_diag.c src/klay_src.c src/klay_cli.c src/plugin_loader.c src/settings_ui.c src/settings_uia.c src/ui_server.c src/disk_version.c src/popup_style.c src/popup_style_win.c src/rbk_class.c
 configapp: dist/rubrakey.exe
 dist/rubrakey.exe: $(APP_SRCS) src/rubrakey_app.rc src/rubrakey.ico src/version.h
 	@mkdir -p dist
@@ -57,7 +57,7 @@ dist/rubrakey-cleanup.exe: src/cleanup_tool.c src/rubrakey_cleanup.rc src/rubrak
 # 소스 빌드 사용자는 이 파일들을 관리자만 바꿀 수 있는 폴더에 복사하고 관리자로 rubrakey.exe --register.
 stage: all win32 configapp
 	cp redist/* dist/
-	cp README.md README.ko.md LICENSE COPYRIGHT.md jmt-format.md jmt-format.ko.md dist/
+	cp README.md README.ko.md LICENSE COPYRIGHT.md rke-format.md rke-format.ko.md dist/
 	@echo "dist/ = the files to install: copy them to a folder only administrators can change, then run rubrakey.exe --register as administrator"
 
 clean:

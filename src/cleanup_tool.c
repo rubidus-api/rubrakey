@@ -376,17 +376,17 @@ static bool HasExt(const wchar_t *n, const wchar_t *const *exts) {
 }
 static bool OurFileSureFor(const wchar_t *n, bool legacy) {
     static const wchar_t *const prog[] = { L".dll", L".exe", L".msi", L".ico", NULL };
-    static const wchar_t *const data[] = { L".jmb", L".jmt", L".jdb", L".jdc", L".jdt", NULL };   // .txt 는 뺀다: rubrakey-todo.txt 같은 남의 메모일 수 있다
+    static const wchar_t *const data[] = { L".rkk", L".rke", L".jmb", L".jmt", L".jdb", L".jdc", L".jdt", NULL };   // .txt 는 뺀다: rubrakey-todo.txt 같은 남의 메모일 수 있다
     const wchar_t *prefix = legacy ? L"jamotong" : L"rubrakey";
     return !_wcsnicmp(n, prefix, 8) && (HasExt(n, prog) || HasExt(n, data) || wcsstr(n, L".old."));   // *.dll, *32.dll, *.old.<n>
 }
 static bool OurFileSure(const wchar_t *n) { return OurFileSureFor(n, false); }
 static bool OurFileShipped(const wchar_t *n) {
     static const wchar_t *const exact[] = { L"COPYRIGHT.md", L"LICENSE", L"README.md", L"README.ko.md", L"UNICODE-LICENSE.txt",
-                                            L"jmt-format.md", L"jmt-format.ko.md", L"hanja.txt", L"hanja_hunum.txt",
+                                            L"rke-format.md", L"rke-format.ko.md", L"jmt-format.md", L"jmt-format.ko.md", L"hanja.txt", L"hanja_hunum.txt",
                                             L"install.bat", L"uninstall.bat", NULL };
     for (int i = 0; exact[i]; i++) if (!_wcsicmp(n, exact[i])) return true;
-    static const wchar_t *const data[] = { L".jmb", L".jmt", L".jdb", L".jdc", L".jdt", L".txt", NULL };
+    static const wchar_t *const data[] = { L".rkk", L".rke", L".jmb", L".jmt", L".jdb", L".jdc", L".jdt", L".txt", NULL };
     static const wchar_t *const dataPre[] = { L"layout-ko-", L"example", L"chinese", L"japanese", L"romaji-kana", L"pinyin-keys", NULL };
     for (int i = 0; dataPre[i]; i++) if (!_wcsnicmp(n, dataPre[i], wcslen(dataPre[i])) && HasExt(n, data)) return true;
     return false;

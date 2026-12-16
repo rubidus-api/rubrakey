@@ -18,7 +18,7 @@ static bool AutoEnableHint(const wchar_t *name) {
 
 // dir 안의 *.jmb(구운 자판) 전부 로드해 목록에 추가 (기본 꺼짐, 팩이 켜 달라고 적어 둔 것은 켬). 같은 이름 자판이 이미 있으면
 // (예: DLL 옆과 사용자 저장소에 같은 파일) 새 로드본의 리소스를 해제하고 건너뛴다.
-//   오너 결정 2026-09-23: 입력기는 **구운 자판만** 읽는다. `.jmt` 를 굽는 일은 도구가 한다
+//   오너 결정 2026-09-23: 입력기는 **구운 자판만** 읽는다. `.rke` 를 굽는 일은 도구가 한다
 //   (설치 스크립트가 폴더를 훑고, 관리 앱이 뜰 때 다시 굽는다). 구운 파일은 열면서 검사합과
 //   (순차 자판이면) 사전까지 본다 — 성한 자판만 목록에 오른다.
 // 본문을 나중에 읽기 (RFC-0020 F1, 입력기 DLL 만): 한글·조합·정적 자판은 머리만 읽어 목록에 올리고, 지금 자판이 될 때 본문을
@@ -27,7 +27,7 @@ static bool g_deferBodies;
 void PluginLoader_SetDeferBodies(bool on) { g_deferBodies = on; }
 static void LoadJmtDir(RubraKeyConfig *config, const wchar_t *dir) {
     wchar_t searchPath[MAX_PATH];
-    swprintf(searchPath, MAX_PATH, L"%ls\\*.jmb", dir);
+    swprintf(searchPath, MAX_PATH, L"%ls\\*.rkk", dir);
     WIN32_FIND_DATAW fd;
     HANDLE hFind = FindFirstFileW(searchPath, &fd);
     if (hFind == INVALID_HANDLE_VALUE) return;

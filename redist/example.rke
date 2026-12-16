@@ -1,0 +1,31 @@
+rke 1.
+rem 루브라키 자판 원본 (.rke) — 한글 자판 예제 (세벌식형)
+rem
+rem 설치 폴더와 %APPDATA%\RubraKey\layouts 의 *.rke 는 구운 뒤 자판 목록에 들어간다.
+rem 낱말은 빈칸으로 나뉘고, 점(.)이 문장을 닫고 쉼표(,)가 항목을 나눈다. rem 부터 줄 끝까지는 주석이다.
+rem 빈칸·따옴표가 든 낱말과 점·쉼표로 끝나는 낱말은 "따옴표"로 싼다.
+rem 정적 자판·조합 자판 예제는 example-dvorak.rke · example-chord.rke 를 보라.
+rem   적는 법
+rem     name 이름.                  자판 이름
+rem     abbrev KOEX.                아이콘 1~4글자 — 위 두 글자 언어, 아래 두 글자 자판
+rem     engine hangul.              한글 오토마타를 쓴다 (none = 그냥 글자)
+rem     cho kh ㄱㄴ.                초성 — 세 벌은 자리를 못 박는다. 글쇠와 낱자를 차례로 짝짓는다
+rem     mid f ㅏ.                   중성
+rem     jong s ㄴ.                  종성
+rem     jamo r ㄱ.                  두 벌 — 자리는 오토마타가 정한다
+rem     combine jong ㄱㅅㄳ.        이어 친 두 낱자가 하나로 (첫째, 둘째, 결과)
+rem     moachigi.                   모아치기(순서 무관)를 켠다
+rem   글쇠는 글자다. Q 는 Shift+q 이고, 숨은 기본값은 없다.
+name ex_hangul.
+abbrev KOEX.
+engine hangul.
+rem 초성 (오른손)
+cho khjm ㄱㄴㅇㅎ.
+rem 중성 (가운데)
+mid fdgv ㅏㅣㅡㅗ.
+rem 종성 (왼손)
+jong sxw ㄴㄱㄹ.
+rem 낱자 결합 — 거센소리·된소리·겹모음·겹받침
+combine cho ㅎㅈㅊ ㄱㄱㄲ.
+combine mid ㅗㅏㅘ.
+combine jong ㄱㅅㄳ.

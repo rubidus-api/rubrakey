@@ -1,0 +1,9 @@
+rke 1.
+rem 루브라키 자판 원본 (.rke) — 정적 자판 예제 (드보락 일부)
+rem 글쇠 하나가 글자 하나를 낸다. 한글 오토마타를 쓰지 않는다.
+rem `rubrakey --export @en_dvorak -o dvorak.rke` 로 내장 드보락 전체를 내보낼 수 있다.
+name ex_dvorak.
+abbrev ENDX.
+engine none.
+rem 왼쪽 글쇠가 US 자판에서 내는 글자, 오른쪽이 이 자판이 낼 글자
+char q "'", w ",", e ".", rtasdfgzxcvb pyaoeui;qjkx.

@@ -1,4 +1,5 @@
-// klay_cli.c — .jmt 저작 도구 명령 (RFC-0011 P3). WinAPI 무의존: 리눅스 네이티브로도 빌드된다.
+// klay_cli.c — 자판 저작 도구 명령 (RFC-0011 P3, RFC-0026). WinAPI 무의존: 리눅스 네이티브로도 빌드된다.
+//   자판 원본은 .rke 다. 옛 .jmt 는 --convert 로 옮길 때만 읽는다 (RFC-0026 D2).
 #include "klay_cli.h"
 #include "klay.h"
 #include "lowlay_build.h"
@@ -11,6 +12,7 @@
 #include "dict_import.h"
 #include "klc_import.h"
 #include "ngs_import.h"
+#include "rke_write.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,7 +31,8 @@ int KlayCli_IsCommand(int argc, const wchar_t *const *argv) {
     for (int i = 1; i < argc; i++)
         if (!wcscmp(argv[i], L"--check") || !wcscmp(argv[i], L"--export") || !wcscmp(argv[i], L"--expand")
             || !wcscmp(argv[i], L"--build-dict") || !wcscmp(argv[i], L"--build")
-            || !wcscmp(argv[i], L"--build-dir") || !wcscmp(argv[i], L"--import-dict") || !wcscmp(argv[i], L"--import-klc") || !wcscmp(argv[i], L"--import-ngs") || !wcscmp(argv[i], L"--build-conn")) return 1;
+            || !wcscmp(argv[i], L"--build-dir") || !wcscmp(argv[i], L"--import-dict") || !wcscmp(argv[i], L"--import-klc") || !wcscmp(argv[i], L"--import-ngs") || !wcscmp(argv[i], L"--build-conn")
+            || !wcscmp(argv[i], L"--convert")) return 1;
     return 0;
 }
 
@@ -52,101 +55,7 @@ static void JsonStr(const wchar_t *s, wchar_t *o, size_t cch) {
     o[k] = L'\0';
 }
 
-// ── 정규형 쓰기 (D4: 주석·순서는 보존하지 않는다) ──────────────────────────────────────
-typedef struct { wchar_t *buf; size_t cch, o; } WBuf;
-static void W(WBuf *b, const wchar_t *fmt, ...) {
-    if (b->o + 1 >= b->cch) return;
-    va_list ap; va_start(ap, fmt);
-    int n = vswprintf(b->buf + b->o, b->cch - b->o, fmt, ap);
-    va_end(ap);
-    if (n > 0) b->o += (size_t)n;
-}
-static void WriteHeader(WBuf *b, const LayoutConfig *lc, const KlayMeta *m) {
-    W(b, L"# written by rubrakey --expand/--export (canonical form: comments and order are not kept)\n");
-    // 판은 원본의 것을 지킨다 — 3판 문법(문자열 동작·순차 표)을 2판으로 적으면 못 읽는 파일이 된다.
-    W(b, L"FormatVersion = %d\nType = %ls\n", m->formatVersion >= 2 ? m->formatVersion : 2, TypeName(lc->type));
-    if (lc->type == LAYOUT_TYPE_SEQUENCE) W(b, L"Engine = sequence\n");
-    if (m->id[0]) W(b, L"Id = %ls\n", m->id);
-    W(b, L"Name = %ls\n", lc->name ? lc->name : L"layout");
-    if (lc->abbrev[0]) W(b, L"Abbrev = %ls\n", lc->abbrev);
-    if (m->version[0]) W(b, L"Version = %ls\n", m->version);
-    if (m->author[0]) W(b, L"Author = %ls\n", m->author);
-    if (m->license[0]) W(b, L"License = %ls\n", m->license);
-    if (m->homepage[0]) W(b, L"Homepage = %ls\n", m->homepage);
-    if (m->description[0]) W(b, L"Description = %ls\n", m->description);
-    if (m->locale[0]) W(b, L"Locale = %ls\n", m->locale);
-    if (m->requires[0]) W(b, L"RequiresJamotong = %ls\n", m->requires);
-}
-static bool WriteCanonical(const wchar_t *src, const LayoutConfig *lc, const KlayMeta *m, WBuf *b) {
-    WriteHeader(b, lc, m);
-    if (lc->type == LAYOUT_TYPE_HANGUL_CUSTOM) {
-        const HangulLayout *hl = (const HangulLayout*)lc->pHangulLayout;
-        if (hl->moachigi) W(b, L"Moachigi = 1\n");
-        for (int c = 33; c < 127; c++) {
-            LayoutResult r = hl->keymap[c];
-            if (r.type == JAMO_NONE) continue;
-            W(b, L"Key %lc = %lc%d\n", (wchar_t)c, r.type == JAMO_CHO ? L'C' : r.type == JAMO_JUNG ? L'M' : L'T', r.index);
-        }
-        for (int i = 0; i < hl->combineCount; i++) {
-            const HangulCombine *k = &hl->combines[i];
-            W(b, L"Combine %lc %d %d = %d\n", k->type == JAMO_CHO ? L'C' : k->type == JAMO_JUNG ? L'M' : L'T', k->a, k->b, k->result);
-        }
-        return true;
-    }
-    if (lc->type == LAYOUT_TYPE_PASSTHROUGH) { W(b, L"Identity = passthrough\n"); return true; }
-    if (lc->type == LAYOUT_TYPE_STATIC_MAP) {
-        for (int c = 33; c < 256; c++)
-            if (lc->charMap[c] != (wchar_t)c && lc->charMap[c] > L' ') W(b, L"Map %lc = %lc\n", (wchar_t)c, lc->charMap[c]);
-        return true;
-    }
-    if (lc->type == LAYOUT_TYPE_SEQUENCE) {
-        // 표는 사전 파일에 있다 — 펼치기는 그 이름만 옮긴다 (사전을 자판 파일로 되돌리지 않는다).
-        const SeqLayout *sl = (const SeqLayout*)lc->pSeqLayout;
-        W(b, L"Dictionary = %ls\n", sl->dictFile);
-        if (sl->onUnmatched == SEQ_UNMATCHED_CANCEL) W(b, L"OnUnmatched = cancel\n");
-        return true;
-    }
-    // chord: 동작 표를 다시 글로 옮기는 대신, Extends/Include 를 편 원문 줄을 쓴다(자립 파일).
-    //   단 같은 조합(층·키 집합·tap/hold)이 여러 번이면 로더가 고르는 한 줄만 쓴다 — 다른 파일(상속)은 나중 줄,
-    //   같은 파일은 첫 줄 (chord_layout.c 와 같은 규칙, RFC-0016 §4). 안 그러면 펼친 한 파일 안의 중복이 되어
-    //   첫 줄(부모)이 이기고 의미가 바뀐다 (§9: 펼치기는 의미를 보존한다).
-    KlayLines L;
-    if (!KlayLines_Build(&L, src, NULL)) { KlayLines_Free(&L); return false; }
-    typedef struct { wchar_t id[80]; int file, line; } ChordId;
-    ChordId *ids = (ChordId *)calloc((size_t)L.n + 1, sizeof(ChordId));
-    int *winner = (int *)calloc((size_t)L.n + 1, sizeof(int));   // ids[i] 가 이긴 줄 번호, -1 = 조합 줄 아님
-    if (!ids || !winner) { free(ids); free(winner); KlayLines_Free(&L); return false; }
-    wchar_t layer[32] = L"base";
-    for (int i = 0; i < L.n; i++) {
-        const wchar_t *p = L.v[i].text;
-        while (*p == L' ' || *p == L'\t') p++;
-        wchar_t nm[32] = L"", keys[32] = L"";
-        winner[i] = -1;
-        if (swscanf(p, L"Layer %31ls", nm) == 1) { lstrcpynW(layer, nm, 32); continue; }
-        bool hold = !wcsncmp(p, L"Hold ", 5);
-        if (!hold && wcsncmp(p, L"Chord ", 6)) continue;
-        if (swscanf(p + (hold ? 5 : 6), L"%31ls", keys) != 1) continue;
-        size_t nk = wcslen(keys);   // 키 집합 — 순서 무시 (jk == kj)
-        for (size_t a = 1; a < nk; a++) for (size_t c = a; c > 0 && keys[c-1] > keys[c]; c--) { wchar_t t = keys[c]; keys[c] = keys[c-1]; keys[c-1] = t; }
-        swprintf(ids[i].id, 80, L"%ls|%ls|%d", layer, keys, hold ? 1 : 0);
-        ids[i].file = L.v[i].file;
-        int prev = -1;
-        for (int j = 0; j < i; j++) if (winner[j] >= 0 && !wcscmp(ids[j].id, ids[i].id)) { prev = j; break; }
-        if (prev < 0) winner[i] = i;
-        else if (ids[prev].file != ids[i].file) { winner[i] = i; winner[prev] = -2; }   // 상속 덮어쓰기: 나중 줄
-        else winner[i] = -2;                                                             // 같은 파일 중복: 첫 줄
-    }
-    for (int i = 0; i < L.n; i++) {
-        const wchar_t *p = L.v[i].text;
-        while (*p == L' ' || *p == L'\t') p++;
-        if (KlayHeader_IsKnownKey(p) || !wcsncmp(p, L"FormatVersion", 13)) continue;   // 머리부는 위에 썼다
-        if (winner[i] == -2) continue;                                                  // 진 조합 줄
-        W(b, L"%ls\n", L.v[i].text);
-    }
-    free(ids); free(winner);
-    KlayLines_Free(&L);
-    return true;
-}
+
 
 static bool WriteFileText(const wchar_t *path, const wchar_t *text) {
     FILE *fp = _wfopen(path, L"w, ccs=UTF-8");
@@ -156,18 +65,90 @@ static bool WriteFileText(const wchar_t *path, const wchar_t *text) {
     return ok;
 }
 
+static bool EndsWith(const wchar_t *s, const wchar_t *ext) {
+    size_t n = wcslen(s), k = wcslen(ext);
+    return n > k && !_wcsicmp(s + n - k, ext);
+}
+static const wchar_t *BaseName(const wchar_t *p) {
+    const wchar_t *b = p;
+    for (const wchar_t *q = p; *q; q++) if (*q == L'\\' || *q == L'/') b = q + 1;
+    return b;
+}
+static bool Exists(const wchar_t *path) {
+    FILE *f = _wfopen(path, L"rb");
+    if (f) fclose(f);
+    return f != NULL;
+}
+static void ShowDiag(KlayCliOut out, void *ctx, const KlayDiag *d, const wchar_t *base) {
+    if (!d->count) return;
+    wchar_t *txt = (wchar_t*)malloc(16384 * sizeof(wchar_t));
+    if (txt) { Klay_DiagFormat(d, base, txt, 16384); out(txt, ctx); free(txt); }
+}
+// 표를 .rke 로 적고, 적은 것을 다시 읽어 같은 자판인지 본 뒤에야 제자리에 놓는다 (RFC-0026 P1b).
+//   <out>.part 에 먼저 적는다 — 다르면 그것만 지우고, 이미 있던 파일은 건드리지 않는다.
+//   text 를 주면 표 대신 그 글월을 적는다(내장 자판 내보내기).
+static int PlaceRkeChecked(const LayoutConfig *lc, const KlayMeta *m, const wchar_t *text, const wchar_t *src,
+                           const wchar_t *outPath, KlayCliOut out, void *ctx) {
+    if (!EndsWith(outPath, L".rke")) { Outf(out, ctx, L"error: the output must be a .rke file\n"); return 2; }
+    if (src && !_wcsicmp(src, outPath)) { Outf(out, ctx, L"error: the output would replace the source - pass another -o\n"); return 2; }
+    KlayDiag *d = (KlayDiag*)malloc(sizeof(KlayDiag));
+    if (!d) return 1;
+    KlayDiag_Init(d);
+    wchar_t *own = NULL;
+    if (!text) {
+        if (!Rke_Write(lc, m, &own, d)) {
+            ShowDiag(out, ctx, d, BaseName(outPath));
+            Outf(out, ctx, L"error: this layout cannot be written as .rke - nothing was written\n");
+            free(d);
+            return 1;
+        }
+        text = own;
+    }
+    wchar_t part[MAX_PATH];
+    if (wcslen(outPath) + 6 > MAX_PATH) { free(own); free(d); return 2; }
+    _snwprintf(part, MAX_PATH, L"%ls.part", outPath); part[MAX_PATH - 1] = L'\0';
+    // .part 로 끝나면 읽기가 .rke 로 알아보지 못한다 — 같은 폴더에 <out>.part.rke 로 둔다
+    wcscat(part, L".rke");
+    bool wrote = WriteFileText(part, text);
+    free(own);
+    if (!wrote) { _wremove(part); Outf(out, ctx, L"error: cannot write '%ls'\n", outPath); free(d); return 1; }
+    LayoutConfig back; memset(&back, 0, sizeof back);
+    KlayDiag_Init(d);
+    bool loaded = Klay_Load(part, &back, d);
+    bool same = loaded && d->errors == 0 && (!lc || Rke_SameLayout(lc, &back));
+    if (loaded) Config_FreeLayoutResources(&back);
+    if (!same) {
+        ShowDiag(out, ctx, d, BaseName(outPath));
+        _wremove(part);
+        Outf(out, ctx, L"error: the written .rke did not read back as the same layout - nothing was written\n");
+        free(d);
+        return 1;
+    }
+    free(d);
+    if (!MoveFileExW(part, outPath, MOVEFILE_REPLACE_EXISTING)) {
+        _wremove(part);
+        Outf(out, ctx, L"error: cannot write '%ls'\n", outPath);
+        return 1;
+    }
+    Outf(out, ctx, L"wrote %ls\n", outPath);
+    return 0;
+}
+static int WriteRkeChecked(const LayoutConfig *lc, const KlayMeta *m, const wchar_t *outPath, KlayCliOut out, void *ctx) {
+    return PlaceRkeChecked(lc, m, NULL, NULL, outPath, out, ctx);
+}
+
 static int Usage(KlayCliOut out, void *ctx) {
     out(L"usage:\n"
-        L"  rubrakey --check  <file.jmt> [--json]\n"
-        L"  rubrakey --export <@ko_3bul|@en_dvorak|@en_qwerty|file.jmt> -o <out.jmt>\n"
-        L"  rubrakey --expand <file.jmt> -o <out.jmt>\n"
+        L"  rubrakey --check  <file.rke> [--json]\n"
+        L"  rubrakey --convert <old.jmt> [-o <out.rke>]   (default: <old>.rke beside it; the old file is kept)\n"
+        L"  rubrakey --export <@ko_3bul|@ko_2bul|@en_dvorak|@en_qwerty|file.rke> -o <out.rke>\n"
         L"  rubrakey --build-dict <file.jdt> -o <out.jdb>\n"
-        L"  rubrakey --build <file.jmt> [-o <out.jmb>]   (default: <file>.v<format>.jmb beside it)\n"
+        L"  rubrakey --build <file.rke> [-o <out.rkk>]   (default: <file>.v<format>.rkk beside it)\n"
         L"  rubrakey --build-dir <folder>\n"
         L"  rubrakey --import-dict <file> -o <out.jdt> [--limit N] [--name ..] [--license ..] [--pos]\n"
         L"  rubrakey --build-conn <connection_single_column.txt> [--pos-def <id.def>] -o <out.jdc>\n"
-        L"  rubrakey --import-klc <file.klc> -o <out.jmt>\n"
-        L"  rubrakey --import-ngs <file.key|.ist> -o <out.jmt>\n", ctx);
+        L"  rubrakey --import-klc <file.klc> -o <out.rke>\n"
+        L"  rubrakey --import-ngs <file.key|.ist> -o <out.rke>\n", ctx);
     return 2;
 }
 
@@ -179,7 +160,8 @@ int KlayCli_Run(int argc, const wchar_t *const *argv, KlayCliOut out, void *ctx)
         if (!wcscmp(argv[i], L"--check") || !wcscmp(argv[i], L"--export") || !wcscmp(argv[i], L"--expand")
             || !wcscmp(argv[i], L"--build-dict") || !wcscmp(argv[i], L"--build")
             || !wcscmp(argv[i], L"--build-dir") || !wcscmp(argv[i], L"--import-dict")
-            || !wcscmp(argv[i], L"--import-klc") || !wcscmp(argv[i], L"--import-ngs") || !wcscmp(argv[i], L"--build-conn")) {
+            || !wcscmp(argv[i], L"--import-klc") || !wcscmp(argv[i], L"--import-ngs") || !wcscmp(argv[i], L"--build-conn")
+            || !wcscmp(argv[i], L"--convert")) {
             cmd = argv[i]; if (i + 1 < argc) arg = argv[++i];
         } else if (!wcscmp(argv[i], L"-o") && i + 1 < argc) outPath = argv[++i];
         else if (!wcscmp(argv[i], L"--limit") && i + 1 < argc) limit = (int)wcstol(argv[++i], NULL, 10);
@@ -221,15 +203,43 @@ int KlayCli_Run(int argc, const wchar_t *const *argv, KlayCliOut out, void *ctx)
     // --export @내장: 표를 그대로 글로
     if (!wcscmp(cmd, L"--export") && arg[0] == L'@') {
         if (!outPath) return Usage(out, ctx);
-        wchar_t *text = (wchar_t*)malloc(16384 * sizeof(wchar_t)), why[200];
-        if (!text) return 1;
-        bool ok = Klay_BuiltinTextV4(arg + 1, text, 16384, why, 200);   // 내보내기는 v4 문법 (RFC-0018 P4)
-        if (!ok) { Outf(out, ctx, L"error: cannot export '%ls': %ls\n", arg, why); free(text); return 1; }
-        ok = WriteFileText(outPath, text);
-        free(text);
-        if (!ok) { Outf(out, ctx, L"error: cannot write '%ls'\n", outPath); return 1; }
-        Outf(out, ctx, L"wrote %ls\n", outPath);
-        return 0;
+        wchar_t why[200];
+        LayoutConfig lc; HangulLayout *hl = (HangulLayout *)calloc(1, sizeof *hl);
+        if (!hl) return 1;
+        if (!Klay_BuiltinTables(arg + 1, &lc, hl, why, 200)) {   // 내보내기는 .rke (RFC-0026)
+            Outf(out, ctx, L"error: cannot export '%ls': %ls\n", arg, why); free(hl); return 1;
+        }
+        int rc = PlaceRkeChecked(&lc, NULL, NULL, NULL, outPath, out, ctx);
+        free(hl);
+        return rc;
+    }
+
+    // --convert: 옛 .jmt(1~4판)를 .rke 로 옮긴다 (RFC-0026 P1b). 옛 파일은 그대로 둔다. 옮긴 뒤 다시 읽어 견준다.
+    if (!wcscmp(cmd, L"--convert")) {
+        if (EndsWith(arg, L".rke")) { Outf(out, ctx, L"%ls: already a .rke file\n", BaseName(arg)); return 2; }
+        wchar_t def[MAX_PATH];
+        if (!outPath) {
+            size_t n = wcslen(arg);
+            size_t stem = EndsWith(arg, L".jmt") ? n - 4 : n;
+            if (stem + 5 > MAX_PATH) return 2;
+            _snwprintf(def, MAX_PATH, L"%.*ls.rke", (int)stem, arg);
+            def[MAX_PATH - 1] = L'\0';
+            outPath = def;
+        }
+        if (!EndsWith(outPath, L".rke")) { Outf(out, ctx, L"error: the output must be a .rke file\n"); return 2; }
+        if (Exists(outPath)) { Outf(out, ctx, L"error: '%ls' already exists - remove it or pass -o\n", outPath); return 1; }
+        KlayDiag *d = (KlayDiag*)malloc(sizeof(KlayDiag));
+        if (!d) return 1;
+        KlayMeta m; memset(&m, 0, sizeof m);
+        LayoutConfig lc; memset(&lc, 0, sizeof lc);
+        bool ok = Klay_LoadLegacy(arg, &lc, d, &m) && d->errors == 0;
+        ShowDiag(out, ctx, d, BaseName(arg));
+        free(d);
+        if (!ok) { Outf(out, ctx, L"%ls: cannot be read - nothing was converted\n", BaseName(arg)); return 1; }
+        int rc = PlaceRkeChecked(&lc, &m, NULL, arg, outPath, out, ctx);
+        Config_FreeLayoutResources(&lc);
+        if (!rc) Outf(out, ctx, L"   comments are not carried over; the old file is kept. next: rubrakey --check \"%ls\"\n", outPath);
+        return rc;
     }
 
     // --build-conn: Mozc 의 연결 비용 표를 .jdc 로 (RFC-0022 일본어 문장 변환)
@@ -267,11 +277,25 @@ int KlayCli_Run(int argc, const wchar_t *const *argv, KlayCliOut out, void *ctx)
         KlcImportResult kr;
         const wchar_t *sbase = arg;
         for (const wchar_t *q = arg; *q; q++) if (*q == L'\\' || *q == L'/') sbase = q + 1;
-        if (!KlcImport_Run(arg, outPath, &kr)) {
+        if (!EndsWith(outPath, L".rke")) { Outf(out, ctx, L"error: the output must be a .rke file\n"); return 2; }
+        wchar_t tmp[MAX_PATH];
+        _snwprintf(tmp, MAX_PATH, L"%ls.part.jmt", outPath); tmp[MAX_PATH - 1] = L'\0';
+        if (!KlcImport_Run(arg, tmp, &kr)) {
+            _wremove(tmp);
             Outf(out, ctx, L"%ls: error: %ls\n", sbase, kr.error[0] ? kr.error : L"cannot import");
             return 1;
         }
-        Outf(out, ctx, L"wrote %ls - '%ls', %d keys from %d rows\n", outPath, kr.name, kr.mapped, kr.rows);
+        {
+            KlayDiag *d = (KlayDiag*)malloc(sizeof(KlayDiag));
+            LayoutConfig lc; memset(&lc, 0, sizeof lc);
+            bool ok = d && Klay_LoadLegacy(tmp, &lc, d, NULL) && d->errors == 0;
+            free(d);
+            int rc = ok ? WriteRkeChecked(&lc, NULL, outPath, out, ctx) : 1;
+            if (ok) Config_FreeLayoutResources(&lc);
+            _wremove(tmp);
+            if (rc) return rc;
+        }
+        Outf(out, ctx, L"   '%ls', %d keys from %d rows\n", kr.name, kr.mapped, kr.rows);
         if (kr.deadKeys || kr.ligatures || kr.skipped)
             Outf(out, ctx, L"   not carried over: %d dead key(s), %d ligature(s), %d other\n",
                  kr.deadKeys, kr.ligatures, kr.skipped);
@@ -285,11 +309,25 @@ int KlayCli_Run(int argc, const wchar_t *const *argv, KlayCliOut out, void *ctx)
         NgsImportResult nr;
         const wchar_t *sbase = arg;
         for (const wchar_t *q = arg; *q; q++) if (*q == L'\\' || *q == L'/') sbase = q + 1;
-        if (!NgsImport_Run(arg, outPath, &nr)) {
+        if (!EndsWith(outPath, L".rke")) { Outf(out, ctx, L"error: the output must be a .rke file\n"); return 2; }
+        wchar_t tmp[MAX_PATH];
+        _snwprintf(tmp, MAX_PATH, L"%ls.part.jmt", outPath); tmp[MAX_PATH - 1] = L'\0';
+        if (!NgsImport_Run(arg, tmp, &nr)) {
+            _wremove(tmp);
             Outf(out, ctx, L"%ls: error: %ls\n", sbase, nr.error[0] ? nr.error : L"cannot import");
             return 1;
         }
-        Outf(out, ctx, L"wrote %ls - '%ls', %d of %d keys (%ls)\n", outPath, nr.name, nr.mapped, nr.keys,
+        {
+            KlayDiag *d = (KlayDiag*)malloc(sizeof(KlayDiag));
+            LayoutConfig lc; memset(&lc, 0, sizeof lc);
+            bool ok = d && Klay_LoadLegacy(tmp, &lc, d, NULL) && d->errors == 0;
+            free(d);
+            int rc = ok ? WriteRkeChecked(&lc, NULL, outPath, out, ctx) : 1;
+            if (ok) Config_FreeLayoutResources(&lc);
+            _wremove(tmp);
+            if (rc) return rc;
+        }
+        Outf(out, ctx, L"   '%ls', %d of %d keys (%ls)\n", nr.name, nr.mapped, nr.keys,
              nr.hangul ? (nr.sebeol ? L"hangul, sebeol" : L"hangul, dubeol") : L"static layout");
         if (nr.guarded)
             Outf(out, ctx, L"   %d key(s) give a different jamo by slot - written as 'when' guards\n", nr.guarded);
@@ -301,12 +339,19 @@ int KlayCli_Run(int argc, const wchar_t *const *argv, KlayCliOut out, void *ctx)
         return 0;
     }
 
-    // --build: 자판 원본을 구워 입력기가 읽을 파일(.jmb)을 만든다 (오너 결정 2026-09-23).
+    // 옛 .jmt 는 읽지 않는다 (RFC-0026 D2) — 옮기는 길을 알려 준다
+    if ((!wcscmp(cmd, L"--build") || !wcscmp(cmd, L"--check") || !wcscmp(cmd, L"--export") || !wcscmp(cmd, L"--expand"))
+        && arg[0] != L'@' && !EndsWith(arg, L".rke")) {
+        Outf(out, ctx, L"%ls: not a .rke file. An old .jmt is converted with: rubrakey --convert \"%ls\"\n", BaseName(arg), arg);
+        return 2;
+    }
+
+    // --build: 자판 원본을 구워 입력기가 읽을 파일(.rkk)을 만든다 (오너 결정 2026-09-23).
     if (!wcscmp(cmd, L"--build")) {
         wchar_t out2[MAX_PATH];
         if (!outPath) {   // -o 를 안 주면 원본 옆에 같은 이름으로
-            if (!JLay_BuiltPath(arg, out2, MAX_PATH)) { Outf(out, ctx, L"error: --build needs a .jmt file\n"); return 2; }
-            outPath = out2;   // x.v<판>.jmb (판마다 이름이 다르다)
+            if (!JLay_BuiltPath(arg, out2, MAX_PATH)) { Outf(out, ctx, L"error: --build needs a .rke file\n"); return 2; }
+            outPath = out2;   // x.v<판>.rkk (판마다 이름이 다르다)
         }
         KlayDiag *bd = (KlayDiag*)malloc(sizeof(KlayDiag));
         if (!bd) return 1;
@@ -381,38 +426,10 @@ int KlayCli_Run(int argc, const wchar_t *const *argv, KlayCliOut out, void *ctx)
                     Outf(out, ctx, L"%ls: the built layout beside it is up to date\n", base);
             }
         }
-    } else if (ok) {   // --expand / --export <file>
+    } else if (ok) {   // --expand / --export <file>: 다시 .rke 로 적는다 (주석은 없어진다)
         if (!outPath) rc = Usage(out, ctx);
-        else {
-            WBuf b; b.cch = 65536; b.o = 0; b.buf = (wchar_t*)malloc(b.cch * sizeof(wchar_t));
-            if (!b.buf) rc = 1;
-            else {
-                b.buf[0] = L'\0';
-                // 한글·정적 자판은 v4 문법으로 다시 적는다 (RFC-0018 P4).
-                bool wroteV4 = false;
-                {
-                    wchar_t *v4 = (wchar_t*)malloc(16384 * sizeof(wchar_t));
-                    if (v4) {
-                        if (Klay_WriteV4(&lc, v4, 16384)) wroteV4 = WriteFileText(outPath, v4);
-                        free(v4);
-                    }
-                }
-                // 그 밖의 v4 파일(조합 자판)은 원문이 곧 펼친 꼴이다 — v4 에는 Extends·Include 가 없다.
-                // 옛 꼴 머리를 붙여 다시 적으면 읽히지 않는 파일이 된다.
-                if (!wroteV4) {
-                    wchar_t *v4src = LowBuild_ReadIfV4(arg);
-                    if (v4src) {
-                        wroteV4 = WriteFileText(outPath, v4src);
-                        free(v4src);
-                    }
-                }
-                if (wroteV4) { /* 적었다 */ } else
-                if (!WriteCanonical(arg, &lc, &m, &b) || !WriteFileText(outPath, b.buf)) {
-                    Outf(out, ctx, L"error: cannot write '%ls'\n", outPath); rc = 1;
-                } else Outf(out, ctx, L"wrote %ls\n", outPath);
-                free(b.buf);
-            }
-        }
+        else if (!EndsWith(outPath, L".rke")) { Outf(out, ctx, L"error: the output must be a .rke file\n"); rc = 2; }
+        else rc = PlaceRkeChecked(&lc, &m, NULL, arg, outPath, out, ctx);
     }
     if (ok) Config_FreeLayoutResources(&lc);
     free(d);

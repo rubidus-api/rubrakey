@@ -1,13 +1,19 @@
 // hangul_layout.c — 한글 자판 **런타임**: 결합 규칙 조회와 해제.
 //   파일을 읽는 일은 도구 쪽(hangul_parse.c)이다.
 #include "hangul_layout.h"
+#include "chord_layout.h"   // 구조만 쓴다 (함수는 부르지 않는다)
 #include <stdio.h>
 #include <string.h>
 
 void HangulLayout_Free(HangulLayout *hl) {
     if (!hl) return;
-    // 앞단 조합표도 프로세스 힙이다 (ChordLayout_Free 와 같은 해제 — 이 파일이 조합 모듈에 기대지 않게 직접 푼다)
-    if (hl->chord) HeapFree(GetProcessHeap(), 0, hl->chord);
+    // 앞단 조합표도 프로세스 힙이다 (ChordLayout_Free 와 같은 해제 — 이 파일이 조합 모듈에 기대지 않게 직접 푼다).
+    //   글자 풀(RFC-0026 §5)이 따로 잡혀 있으므로 그것부터 푼다.
+    if (hl->chord) {
+        ChordLayout *cl = (ChordLayout *)hl->chord;
+        if (cl->text) HeapFree(GetProcessHeap(), 0, cl->text);
+        HeapFree(GetProcessHeap(), 0, cl);
+    }
     HeapFree(GetProcessHeap(), 0, hl);
 }
 

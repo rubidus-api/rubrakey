@@ -8,6 +8,55 @@ Releases before 1.0.0 carried the name **Jamotong** (자모통, `jamotong.dll` /
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-16
+
+### Changed (breaking)
+- **Layouts are now written as `.rke` and built as `.rkk`** (RFC-0026). `.rke` keeps punctuation to `.` (end of a statement)
+  and `,` (next item), with quotes only where a word needs them: `jamo rs ㄱㄴ.` pairs keys with jamo, `chord qw b, qe c.` lists
+  chords, `layer a b.` writes chords for several layers at once. The shipped Korean layouts are 45-60% of their `.jmt`
+  sources (the one-hand layout 7.7 KB instead of 12 KB), and a built chord table keeps one 20-byte entry per chord plus one
+  shared text pool, sorted by layer: the one-hand layout builds to 5 KB instead of about 290 KB. The reference is `rke-format.md` / `rke-format.ko.md` (was `jmt-format.*`).
+- **An old `.jmt` is no longer loaded, and nothing converts it behind your back.** Convert each file once with
+  `rubrakey --convert my-layout.jmt` (or the manager's **File ▸ Convert an old .jmt layout**): the `.jmt` is kept, and the new
+  `.rke` is written only when it loads back as the same layout. Comments are not carried over. A settings export from an older
+  version restores its `.jmt` layouts into the layout folder, ready to convert.
+- `--export`, `--expand`, `--import-klc` and `--import-ngs` write `.rke` and check what they wrote the same way. The manager
+  opens and saves `.rke`; "New derived layout" is a full copy under a new name, since `.rke` has no `Extends`.
+- Dictionary layouts are written as `engine dict.` with `dictionary`, `candidates`, `convertkey`, `onunmatched`, `japanese`,
+  `chinese`, `connection`, `tones` and `scheme` statements; the Japanese and Chinese layouts are `.rke` too.
+
+### Added
+- **Typing playground** (`docs/playground/`, on the project pages at `/playground/`): practise with the shipped
+  layouts in the browser, or paste or open your own `.rke` and type with it (errors show their line and code). It runs a
+  port of the IME's own parser, Hangul automaton and chord engine; a test types thousands of random key scripts into
+  both and compares the text. Nothing is sent anywhere. Dictionary layouts are not typed there.
+- **`reset` chord action**: `reset` (or `reset x`) drops every held, one-shot and toggled modifier and layer, then goes to
+  `base` (or `x`). The one-hand layout's eight-finger chord uses it, so a pending one-shot Ctrl no longer survives it.
+- **One-hand Hangul layout: mouse layer and an eight-finger reset** (`redist/layout-ko-onehand.rke`, RFC-0007 §15.4).
+  Hold `v` and press `d`+`s` for the mouse layer. It mirrors the nav layer: `e d s f` move the pointer where the arrows are
+  (tap = one 16 px step, hold = keeps moving and speeds up; two together move diagonally), `w`/`r` scroll up/down where PgUp/PgDn
+  are, `q`/`a` scroll left/right where Home/End are, and the thumbs click: tap `space` for the left button, `b` for the right.
+  Pressing all eight finger keys (`q w e r a s d f`) together returns to Hangul from any layer and drops a pending one-shot
+  modifier (`reset`). The Hangul, English and symbol tables are unchanged.
+
+### Changed
+- **The chord example is now `example-chord.rke`** (was `example-artsey.jmt`), with plain `q w e r` / `a s d f` keys and the
+  abbreviation `ENCH`. The layout name `ex_chord` is the same, so a layout you turned on stays on.
+
+### Fixed
+- **The 3-set 390, 2011 and 2012 digits on shifted keys did nothing** (`src/lowlay_build.c`, `src/text_service.c`): a Hangul
+  layout's `char` table never reached the engine, so Shift+J in 390 typed `J` instead of `4`. The table is now kept in the
+  built `.rkk` and typed: the key ends the syllable being composed and enters its character. A key may not be both a jamo
+  key and a `char` key (`E-JMT-V4-KEY`), and `moachigi` takes no `char` (`E-JMT-V4-MIX`).
+- **A tapped `pointer (wheel dx dy)` scrolled on the wrong axis** (`src/chord_layout.c`): a chord or macro wheel step sent
+  `dy` as a sideways scroll and `dx` as a vertical one, so `wheel 0 1` (in the chord example too) scrolled right instead of up.
+  It now matches the held wheel: `dx` horizontal, `dy` vertical (+ = up); in `.rke` it is written `pointer wheel up 1`.
+- **The one-hand layout's chord front leaked its text** (`src/hangul_layout.c`): freeing a Hangul layout with chords in front
+  freed the chord table but not its text pool. Found by the sanitizer fuzz run.
+- Statements that do not fit a layout's engine (jamo rules under `engine none`, a `char` table in a chord layout, dictionary
+  settings outside `engine dict`) were ignored; they are errors now (`E-JMT-V4-MIX`). Chord text over 255 characters is
+  reported as too long (`E-JMT-TEXT-LONG`) instead of "unknown action".
+
 ## [1.0.3] - 2026-12-14
 
 ### Changed

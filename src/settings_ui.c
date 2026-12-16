@@ -1205,12 +1205,12 @@ static void DoCommand(HWND hwnd, int id) {
             }
             break;
         }
-        case ID_BTN_LAYOUT_ADD: {   // .jmt 자판 파일 불러와 목록에 추가 (켜진 상태로)
+        case ID_BTN_LAYOUT_ADD: {   // .rke 자판 파일 불러와 목록에 추가 (켜진 상태로)
             wchar_t szFile[MAX_PATH] = {0};
             OPENFILENAMEW ofn = {0};
             ofn.lStructSize = sizeof(ofn); ofn.hwndOwner = hwnd;
             ofn.lpstrFile = szFile; ofn.nMaxFile = MAX_PATH;
-            ofn.lpstrFilter = L"RubraKey Layout (*.jmt)\0*.jmt\0All Files\0*.*\0";
+            ofn.lpstrFilter = L"RubraKey Layout (*.rke)\0*.rke\0All Files\0*.*\0";
             ofn.nFilterIndex = 1; ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
             if (GetOpenFileNameW(&ofn)) {
                 // RFC-0008 W1-06: 저장소에 같은 이름의 다른 자판이 있으면 묻고 덮어쓴다(예전엔 조용히 덮었다).
@@ -1234,7 +1234,7 @@ static void DoCommand(HWND hwnd, int id) {
                 // 고른 원본을 관리 앱이 임시로 굽고, 그 산출물을 읽는다.
                 wchar_t tmpDir[MAX_PATH], tmpJmb[MAX_PATH], tmpLog[MAX_PATH], args[MAX_PATH * 2];
                 if (!GetTempPathW(MAX_PATH, tmpDir)) tmpDir[0] = L'\0';
-                _snwprintf(tmpJmb, MAX_PATH, L"%lsrubrakey_add.jmb", tmpDir);
+                _snwprintf(tmpJmb, MAX_PATH, L"%lsrubrakey_add.rkk", tmpDir);
                 _snwprintf(tmpLog, MAX_PATH, L"%lsrubrakey_add.log", tmpDir);
                 tmpJmb[MAX_PATH - 1] = tmpLog[MAX_PATH - 1] = L'\0';
                 DeleteFileW(tmpJmb);
@@ -1267,7 +1267,7 @@ static void DoCommand(HWND hwnd, int id) {
                     // 컴파일러가 낸 진단을 그대로 보여준다 — 줄:열, 코드, 고치는 법 (RFC-0011 P1).
                     static wchar_t msg[3072], body[2816];
                     ReadLogText(tmpLog, body, 2816);
-                    _snwprintf(msg, 3072, L"Failed to build the layout (.jmt) file.\n\n%ls",
+                    _snwprintf(msg, 3072, L"Failed to build the layout (.rke) file.\n\n%ls",
                                body[0] ? body : L"invalid or empty file (is rubrakey.exe beside the IME?)");
                     msg[3071] = L'\0';
                     MessageBoxW(hwnd, msg, L"Error", MB_ICONERROR);
@@ -1384,7 +1384,7 @@ static void DoCommand(HWND hwnd, int id) {
                 if (CommitPendingFileOps() > 0)   // B8: Add/Import 의 파일은 지금 저장소에
                     MessageBoxW(hwnd,
                         L"Some layout files could not be copied to the user layout store.\n\n"
-                        L"They are loaded for this session only. Copy the .jmt files manually to "
+                        L"They are loaded for this session only. Copy the .rke files manually to "
                         L"%APPDATA%\\RubraKey\\layouts.",
                         L"Warning", MB_ICONWARNING);
                 // RFC-0008 W1-06: 저장 실패를 숨기지 않는다(원자적 저장이라 기존 파일은 그대로 남아 있다).

@@ -1,0 +1,88 @@
+rke 1.
+rem 루브라키 자판 원본 (.rke) — 조합 자판 예제 (여덟 글쇠)
+rem 몇 글쇠를 함께 눌렀다 모두 떼면 그 조합의 동작을 한다. 실제 키·마우스 이벤트를 낸다.
+rem 조합표는 문법을 보이려는 예시다(홑글쇠는 제 글자, 두 글쇠는 아무 글자). 남의 자판 조합표를 그대로 옮겨 적지 마시라.
+rem   적는 법
+rem     keys qwer asdf.             이 자판이 쓰는 글쇠와 비트 차례 (조합보다 먼저). 스페이스 바는 _
+rem     chordterm 50.               더 큰 조합을 기다리는 시간(ms)
+rem     holdterm 200.               탭/홀드 판정(ms)
+rem     holdpolicy interrupt.       interrupt | timeout
+rem     chord qw b, qe c.           조합을 짧게 눌렀다 뗄 때 — 쉼표로 여럿
+rem     hold a momentary num.       같은 조합을 누르고 있을 때
+rem     layer num.                  다음 layer 문장까지 이 레이어 (layer base. 로 돌아온다)
+rem     macro 이름, 걸음, 걸음.     유한한 동작열
+rem   동작
+rem     the · text " "              글월 입력 (동사 없이 적은 글자는 text)
+rem     key enter                   특수키 (back space tab esc f1 … volup)
+rem     key f4 ctrl alt             수정키를 얹어서
+rem     mod shift · layer num       chord 자리면 원샷, hold 자리면 누르는 동안
+rem     oneshot shift               한 번만 먹는 수정키 (sticky 도 같은 뜻)
+rem     momentary num               누르고 있는 동안만 그 레이어
+rem     toggle mouse                레이어 토글 · switch x 는 계속 유지
+rem     reset                       걸어 둔 수정키·레이어·포인터를 다 풀고 기본 레이어로 (reset x 는 그 레이어로)
+rem     pointer move left 12        마우스 이동 · pointer click left · pointer wheel up 1
+rem     macro 이름 · cancel         매크로 실행 · 하던 동작 멈추기
+name ex_chord.
+abbrev ENCH.
+engine none.
+keys qwer asdf.
+rem 이 자판이 쓰는 글쇠와 비트 차례
+chordterm 50.
+rem 더 큰 조합을 기다리는 시간
+holdterm 200.
+rem 탭/홀드 판정
+holdpolicy interrupt.
+rem ── 홑글쇠 ────────────────────────────────────────────────────────────────
+chord q q,
+      w w,
+      e e,
+      r r,
+      d d,
+      f f,
+      qw b,
+      qe c,
+      ea l,
+      we m,
+      wr g,
+      er h,
+      qa j,
+      wa k,
+      qs n,
+      qf th,
+      wf ing,
+      a text " ".
+rem ── 조합 ──────────────────────────────────────────────────────────────────
+rem ── 탭과 홀드 — 같은 글쇠에 두 줄 ─────────────────────────────────────────
+hold a momentary num.
+rem 누르고 있는 동안만 숫자 레이어
+chord s key back.
+hold s mod lctrl.
+rem 누른 채 다른 글쇠를 치면 Ctrl
+rem ── 끈적이 수정키 — 한 번만 먹는다 ────────────────────────────────────────
+chord qaf oneshot shift,
+      wed oneshot alt.
+rem ── 레이어 ────────────────────────────────────────────────────────────────
+layer num.
+chord q 1,
+      w 2,
+      e 3,
+      r 4,
+      a 5,
+      s 6,
+      d 7,
+      f 8,
+      qw 9,
+      qe 0.
+layer mouse.
+chord q pointer move left 12,
+      w pointer move down 12,
+      e pointer move up 12,
+      r pointer move right 12,
+      qw pointer click left,
+      qe pointer click right,
+      we pointer wheel up 1.
+layer base.
+chord qr toggle mouse.
+rem ── 매크로 ────────────────────────────────────────────────────────────────
+macro sign, text chorded, key enter.
+chord qwer macro sign.

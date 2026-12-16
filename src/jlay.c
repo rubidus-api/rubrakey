@@ -1,4 +1,4 @@
-// jlay.c — 구운 자판(.jmb)을 읽는다. 입력기 DLL 이 자판을 얻는 **유일한** 길이다 (RFC-0016 P5b-2).
+// jlay.c — 구운 자판(.rkk)을 읽는다. 입력기 DLL 이 자판을 얻는 **유일한** 길이다 (RFC-0016 P5b-2).
 //   텍스트 파서는 도구 쪽(jlay_build.c)에 있다. 여기서는 읽고, 범위를 보고, crc 를 맞춰 보고,
 //   순차 자판이면 사전까지 전수 점검한다 — 성한 자판만 목록에 오른다.
 #include "jlay.h"
@@ -52,7 +52,13 @@ static int RbkLimit(int type) {   // 자소 종류별 인덱스 수 (JAMO_NONE �
 static bool RbkRefOk(int type, int index) { return type == JAMO_NONE ? true : (type > JAMO_NONE && type <= JAMO_JONG && index >= 0 && index < RbkLimit(type)); }
 
 static bool ReadStatic(Rd *r, LayoutConfig *out) {
-    for (int i = 0; i < 256; i++) out->charMap[i] = (wchar_t)Get16(r);
+    unsigned n = Get16(r);
+    if (n > 256) r->bad = true;
+    for (unsigned i = 0; i < n && !r->bad; i++) {
+        unsigned k = Get8(r), ch = Get16(r);
+        if (!ch || out->charMap[k]) r->bad = true;     // 빈 글자나 같은 글쇠 두 번은 쓴 적이 없다
+        out->charMap[k] = (wchar_t)ch;
+    }
     return !r->bad;
 }
 static ChordLayout *ReadChordTable(Rd *r);   // 아래에서 정의 (순차·한글 자판의 앞단도 같은 표를 쓴다)
@@ -61,48 +67,48 @@ static bool ReadHangul(Rd *r, LayoutConfig *out) {
     HangulLayout *hl = (HangulLayout *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(HangulLayout));
     if (!hl) return false;
     GetStr(r, hl->name, 64);
-    hl->moachigi = GetI32(r);
-    hl->composition = GetI32(r);
-    for (int i = 0; i < 128; i++) {
-        unsigned ty = Get16(r);
-        int ix = GetI16(r);
-        if (!RbkRefOk((int)ty, ix)) r->bad = true;
-        hl->keymap[i].type = (JamoType)(ty <= JAMO_JONG ? ty : JAMO_NONE);
-        hl->keymap[i].index = (ty == JAMO_NONE || r->bad) ? 0 : ix;
+    hl->moachigi = (int)Get8(r);
+    hl->composition = (int)Get8(r);
+    if (hl->moachigi > 1 || hl->composition > HL_DUBEOL) r->bad = true;
+    unsigned nk = Get8(r);
+    if (nk > 128) r->bad = true;
+    for (unsigned i = 0; i < nk && !r->bad; i++) {
+        unsigned k = Get8(r), ty = Get8(r), ix = Get8(r);
+        if (k >= 128 || ty == JAMO_NONE || !RbkRefOk((int)ty, (int)ix) || hl->keymap[k].type != JAMO_NONE) { r->bad = true; break; }
+        hl->keymap[k].type = (JamoType)ty;
+        hl->keymap[k].index = (int)ix;
     }
-    int n = GetI32(r);
-    if (r->bad || n < 0 || n > HL_MAX_COMBINE) { HeapFree(GetProcessHeap(), 0, hl); return false; }
-    if (hl->moachigi < 0 || hl->moachigi > 1) { HeapFree(GetProcessHeap(), 0, hl); return false; }
-    hl->combineCount = n;
-    for (int i = 0; i < n; i++) {
-        unsigned ty = Get16(r);
-        int a = GetI16(r), b = GetI16(r), res = GetI16(r);
-        if (ty < JAMO_CHO || ty > JAMO_JONG || !RbkRefOk((int)ty, a) || !RbkRefOk((int)ty, b) || !RbkRefOk((int)ty, res)) r->bad = true;
-        hl->combines[i].type = (JamoType)(r->bad ? JAMO_NONE : ty);
-        hl->combines[i].a = r->bad ? 0 : a; hl->combines[i].b = r->bad ? 0 : b; hl->combines[i].result = r->bad ? 0 : res;
+    unsigned n = Get16(r);
+    if (n > HL_MAX_COMBINE) r->bad = true;
+    hl->combineCount = r->bad ? 0 : (int)n;
+    for (int i = 0; i < hl->combineCount && !r->bad; i++) {
+        unsigned ty = Get8(r), a = Get8(r), b = Get8(r), res = Get8(r);
+        if (ty < JAMO_CHO || ty > JAMO_JONG || !RbkRefOk((int)ty, (int)a) || !RbkRefOk((int)ty, (int)b) || !RbkRefOk((int)ty, (int)res)) r->bad = true;
+        HangulCombine *c = &hl->combines[i];
+        c->type = (unsigned char)ty; c->a = (unsigned char)a; c->b = (unsigned char)b; c->result = (unsigned char)res;
     }
-    if (r->bad) { HeapFree(GetProcessHeap(), 0, hl); return false; }
-    int gn = GetI32(r);
-    if (r->bad || gn < 0 || gn > HL_MAX_GUARDED) { HeapFree(GetProcessHeap(), 0, hl); return false; }
-    hl->guardedCount = gn;
-    for (int i = 0; i < gn; i++) {
+    unsigned gn = Get8(r);
+    if (gn > HL_MAX_GUARDED) r->bad = true;
+    hl->guardedCount = r->bad ? 0 : (int)gn;
+    for (int i = 0; i < hl->guardedCount && !r->bad; i++) {
         HangulGuarded *g = &hl->guarded[i];
-        unsigned gk = Get16(r), gt = Get16(r);
-        int gi = GetI16(r);
-        if (gk >= 128 || !RbkRefOk((int)gt, gi)) r->bad = true;
-        g->key = (unsigned char)(gk & 0x7F);
-        g->r.type = (JamoType)(gt <= JAMO_JONG ? gt : JAMO_NONE);
-        g->r.index = (gt == JAMO_NONE || r->bad) ? 0 : gi;
-        unsigned len = Get16(r);
-        g->len = (unsigned char)(len <= HL_GUARD_CODE ? len : 0);
-        for (int k = 0; k < HL_GUARD_CODE; k++) {
-            unsigned v = Get16(r);
-            g->code[k] = (unsigned char)v;
-        }
-        if (len > HL_GUARD_CODE || r->bad) { HeapFree(GetProcessHeap(), 0, hl); return false; }
+        unsigned gk = Get8(r), gt = Get8(r), gi = Get8(r), len = Get8(r);
+        if (gk >= 128 || gt > JAMO_JONG || !RbkRefOk((int)gt, (int)gi) || len > HL_GUARD_CODE) { r->bad = true; break; }
+        g->key = (unsigned char)gk;
+        g->r.type = (JamoType)gt;
+        g->r.index = gt == JAMO_NONE ? 0 : (int)gi;
+        g->len = (unsigned char)len;
+        for (unsigned k = 0; k < len; k++) g->code[k] = (unsigned char)Get8(r);
     }
-    unsigned hasChord = Get32(r);                      // 앞단 조합 (6판, RFC-0007)
-    if (r->bad) { HeapFree(GetProcessHeap(), 0, hl); return false; }
+    unsigned nc = Get8(r);                             // 그냥 글자 (B27)
+    if (nc > 128) r->bad = true;
+    for (unsigned i = 0; i < nc && !r->bad; i++) {
+        unsigned k = Get8(r), ch = Get16(r);
+        if (k >= 128 || !ch || hl->chars[k] || hl->keymap[k].type != JAMO_NONE) { r->bad = true; break; }
+        hl->chars[k] = (wchar_t)ch;
+    }
+    unsigned hasChord = Get8(r);                       // 앞단 조합 (RFC-0007)
+    if (r->bad || hasChord > 1) { HeapFree(GetProcessHeap(), 0, hl); return false; }
     if (hasChord) {
         hl->chord = ReadChordTable(r);
         if (!hl->chord) { HeapFree(GetProcessHeap(), 0, hl); return false; }
@@ -119,99 +125,105 @@ static bool ReadChord(Rd *r, LayoutConfig *out) {
     return true;
 }
 
+// 글자 풀의 자리가 글자 하나의 시작인가 (0 = 빈 글자)
+static bool TextAtOk(const ChordLayout *cl, unsigned at) {
+    if (at == 0) return true;
+    return at < (unsigned)cl->textLen && cl->text[at - 1] == L'\0';
+}
+
 static ChordLayout *ReadChordTable(Rd *r) {
-    // 해제는 ChordLayout_Free(HeapFree) 가 한다. 조합 앞의 부분(약 10KB)만 먼저 잡고, 조합 수를 읽은 뒤 그만큼 늘린다
-    //   (RFC-0020 F2) — chords[2048] 전체는 2MB 가 넘어, 예전에는 그만큼을 잡았다가 줄였다(앱마다 순간 2MB).
-    const size_t head = offsetof(ChordLayout, chords);
-    ChordLayout *cl = (ChordLayout *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, head);
+    // 표를 먼저 조합 수 없이 만들고, 조합 수를 읽은 뒤 그만큼 늘린다 (RFC-0020 F2) — 해제는 ChordLayout_Free
+    ChordLayout *cl = ChordLayout_New(0);
     if (!cl) return NULL;
     GetStr(r, cl->name, 64);
-    cl->v3 = GetI32(r);
-    cl->comboTermMs = GetI32(r);
-    cl->holdTermMs = GetI32(r);
-    cl->holdPolicy = GetI32(r);
-    if (cl->comboTermMs < 0 || cl->comboTermMs > 5000 || cl->holdTermMs < 0 || cl->holdTermMs > 5000 ||
+    cl->v3 = (int)Get8(r);
+    cl->comboTermMs = (int)Get16(r);
+    cl->holdTermMs = (int)Get16(r);
+    cl->holdPolicy = (int)Get8(r);
+    if (cl->v3 > 1 || cl->comboTermMs > 5000 || cl->holdTermMs > 5000 ||
         (cl->holdPolicy != CHORD_HOLD_INTERRUPT && cl->holdPolicy != CHORD_HOLD_TIMEOUT)) r->bad = true;
-    for (int i = 0; i < 128; i++) {
-        cl->keyBit[i] = GetI16(r);
-        if (cl->keyBit[i] < -1 || cl->keyBit[i] > 31) r->bad = true;   // 1u << 비트 — 31 을 넘으면 정의되지 않은 동작
+    unsigned nk = Get8(r);
+    if (nk > 32) r->bad = true;                        // 비트는 0..31 — 1u << 비트가 정의되는 범위
+    for (unsigned i = 0; i < nk && !r->bad; i++) {
+        unsigned k = Get8(r), bit = Get8(r);
+        if (k >= 128 || bit > 31 || cl->keyBit[k] >= 0) r->bad = true;
+        else cl->keyBit[k] = (signed char)bit;
     }
-    if (r->bad) { HeapFree(GetProcessHeap(), 0, cl); return NULL; }
-    int layers = GetI32(r);
-    if (r->bad || layers < 0 || layers > CL_MAX_LAYERS) { HeapFree(GetProcessHeap(), 0, cl); return NULL; }
-    cl->layerCount = layers;
-    for (int i = 0; i < layers; i++) GetStr(r, cl->layerNames[i], 32);
-    int macros = GetI32(r);
-    if (r->bad || macros < 0 || macros > CL_MAX_MACROS) { HeapFree(GetProcessHeap(), 0, cl); return NULL; }
-    cl->macroCount = macros;
-    for (int i = 0; i < macros; i++) {
+    unsigned layers = Get8(r);
+    if (r->bad || layers < 1 || layers > CL_MAX_LAYERS) { ChordLayout_Free(cl); return NULL; }
+    cl->layerCount = (int)layers;
+    for (unsigned i = 0; i < layers; i++) GetStr(r, cl->layerNames[i], 32);
+    unsigned macros = Get8(r);
+    if (r->bad || macros > CL_MAX_MACROS) { ChordLayout_Free(cl); return NULL; }
+    cl->macroCount = (int)macros;
+    for (unsigned i = 0; i < macros; i++) {
         GetStr(r, cl->macros[i].name, 32);
-        cl->macros[i].first = GetI32(r);
-        cl->macros[i].count = GetI32(r);
+        cl->macros[i].first = (int)Get8(r);
+        cl->macros[i].count = (int)Get8(r);
     }
-    int steps = GetI32(r);
-    if (r->bad || steps < 0 || steps > CL_MAX_STEPS) { HeapFree(GetProcessHeap(), 0, cl); return NULL; }
-    cl->stepCount = steps;
-    for (int i = 0; i < steps; i++) {
+    unsigned steps = Get8(r);
+    if (r->bad || steps > CL_MAX_STEPS) { ChordLayout_Free(cl); return NULL; }
+    cl->stepCount = (int)steps;
+    for (unsigned i = 0; i < steps; i++) {
         ChordMacroStep *s = &cl->steps[i];
-        unsigned kind = Get8(r);
-        s->kind = (unsigned char)kind;
-        s->vk = GetI32(r); s->mod = GetI32(r);
-        s->p1 = GetI32(r); s->p2 = GetI32(r); s->prof = GetI32(r);
-        if (kind > MS_ENDWITH || s->mod < 0 || s->mod > 0xFF || s->prof < -1 || s->prof > CPROF_SCROLL) r->bad = true;
-        if (kind == MS_KEY && (s->vk < 0 || s->vk > 255)) r->bad = true;
-        if (kind == MS_PTR && (s->vk < CA_PTR_MOVE || s->vk > CA_PTR_WHEEL ||
+        s->kind = (unsigned char)Get8(r); s->vk = (unsigned char)Get8(r); s->mod = (unsigned char)Get8(r);
+        s->prof = (signed char)Get8(r);
+        s->p1 = (short)GetI16(r); s->p2 = (short)GetI16(r);
+        s->text = (unsigned short)Get16(r);
+        if (s->kind > MS_ENDWITH || s->prof < -1 || s->prof > CPROF_SCROLL) r->bad = true;
+        if (s->kind == MS_PTR && (s->vk < CA_PTR_MOVE || s->vk > CA_PTR_WHEEL ||
             !ChordLayout_ValidActionParams((ChordActionType)s->vk, s->p1, s->p2))) r->bad = true;
-        if (kind == MS_WAIT && (s->p1 < 0 || s->p1 > CL_MACRO_MAX_MS)) r->bad = true;   // 기다림은 음수일 수 없고 한 번 실행의 상한 안이다
-        s->textOff = (unsigned short)Get16(r);
-        s->textLen = (unsigned short)Get16(r);
+        if (s->kind == MS_WAIT && (s->p1 < 0 || s->p1 > CL_MACRO_MAX_MS)) r->bad = true;   // 기다림은 음수일 수 없고 한 번 실행의 상한 안이다
     }
-    int textLen = GetI32(r);
-    if (r->bad || textLen < 0 || textLen > CL_MACRO_TEXT) { HeapFree(GetProcessHeap(), 0, cl); return NULL; }
-    cl->macroTextLen = textLen;
-    for (int i = 0; i < textLen; i++) cl->macroText[i] = (wchar_t)Get16(r);
-    int chords = GetI32(r);
-    if (r->bad || chords < 0 || chords > CL_MAX_CHORDS) { HeapFree(GetProcessHeap(), 0, cl); return NULL; }
+    unsigned textLen = Get16(r);
+    if (r->bad || r->at + (size_t)textLen * 2 > r->n) { ChordLayout_Free(cl); return NULL; }
+    if (textLen) {
+        cl->text = (wchar_t *)HeapAlloc(GetProcessHeap(), 0, (size_t)textLen * sizeof(wchar_t));
+        if (!cl->text) { ChordLayout_Free(cl); return NULL; }
+        for (unsigned i = 0; i < textLen; i++) cl->text[i] = (wchar_t)Get16(r);
+        cl->textLen = cl->textCap = (int)textLen;
+        if (cl->text[0] != L'\0' || cl->text[textLen - 1] != L'\0') r->bad = true;   // 0 자리는 빈 글자, 끝은 NUL
+    }
+    unsigned chords = Get16(r);
+    if (r->bad || chords > CL_MAX_CHORDS || r->at + (size_t)chords * 17 > r->n) { ChordLayout_Free(cl); return NULL; }
     {
-        ChordLayout *grown = (ChordLayout *)HeapReAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, cl, head + (size_t)chords * sizeof(ChordEntry));
-        if (!grown) { HeapFree(GetProcessHeap(), 0, cl); return NULL; }
+        ChordLayout *grown = (ChordLayout *)HeapReAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, cl,
+                                                        offsetof(ChordLayout, chords) + (size_t)chords * sizeof(ChordEntry));
+        if (!grown) { ChordLayout_Free(cl); return NULL; }
         cl = grown;
     }
-    cl->chordCount = chords;
-    if (r->bad) { HeapFree(GetProcessHeap(), 0, cl); return NULL; }
-    for (int i = 0; i < chords; i++) {
+    cl->chordCount = cl->chordCap = (int)chords;
+    int prevLayer = 0;
+    for (unsigned i = 0; i < chords && !r->bad; i++) {
         ChordEntry *e = &cl->chords[i];
         e->mask = Get32(r);
-        e->layer = GetI32(r);
-        e->isHold = GetI32(r);
-        unsigned act = Get32(r);
-        if (act > CA_SYMBOL) r->bad = true;
-        e->act = (ChordActionType)(act > CA_SYMBOL ? CA_TEXT : act);
-        GetStr(r, e->text, sizeof e->text / sizeof e->text[0]);
-        e->vk = GetI32(r); e->keyExt = GetI32(r); e->mod = GetI32(r);
-        e->targetLayer = GetI32(r);
-        e->p1 = GetI32(r); e->p2 = GetI32(r); e->prof = GetI32(r);
-        e->holdOneshot = GetI32(r);   // 판 4 (Hold 의 원샷) — 판이 다르면 위에서 이미 거절된다
-        if (e->isHold < 0 || e->isHold > 1 || e->holdOneshot < 0 || e->holdOneshot > 1 ||
-            e->mod < 0 || e->mod > 0xFF || e->prof < -1 || e->prof > CPROF_SCROLL ||
-            (e->act == CA_KEY && (e->vk < 0 || e->vk > 255)) ||
-            !ChordLayout_ValidActionParams(e->act, e->p1, e->p2)) r->bad = true;
+        unsigned layer = Get8(r), flags = Get8(r);
+        e->layer = (signed char)layer;
+        e->isHold = (unsigned char)(flags & 1); e->holdOneshot = (unsigned char)((flags >> 1) & 1); e->keyExt = (unsigned char)((flags >> 2) & 1);
+        e->act = (unsigned char)Get8(r); e->vk = (unsigned char)Get8(r); e->mod = (unsigned char)Get8(r);
+        e->targetLayer = (signed char)Get8(r); e->prof = (signed char)Get8(r);
+        e->p1 = (short)GetI16(r); e->p2 = (short)GetI16(r);
+        e->text = (unsigned short)Get16(r);
+        if (flags > 7 || e->act > CA_LAST || layer >= layers || (int)layer < prevLayer || e->prof < -1 || e->prof > CPROF_SCROLL ||
+            !e->mask || !ChordLayout_ValidActionParams((ChordActionType)e->act, e->p1, e->p2) || !TextAtOk(cl, e->text)) r->bad = true;
+        if ((e->act == CA_LAYER_ONESHOT || e->act == CA_LAYER_TOGGLE || e->act == CA_LAYER_SWITCH || e->act == CA_RESET) &&
+            (e->targetLayer < 0 || e->targetLayer >= (int)layers)) r->bad = true;
+        if (e->act == CA_MACRO && (e->p1 < 0 || e->p1 >= (int)macros)) r->bad = true;
+        prevLayer = (int)layer;
     }
-    // 참조 무결성: 매크로 단계·레이어 번호가 실제로 있는 것을 가리켜야 한다
-    for (int i = 0; i < macros && !r->bad; i++)
-        if (cl->macros[i].first < 0 || cl->macros[i].count < 0 || cl->macros[i].count > steps ||
-            cl->macros[i].first > steps - cl->macros[i].count) r->bad = true;   // 더하지 않고 뺀다 — int 가 한 바퀴 돌지 않게
-    for (int i = 0; i < steps && !r->bad; i++)
-        if ((size_t)cl->steps[i].textOff + cl->steps[i].textLen > (size_t)textLen) r->bad = true;
-    for (int i = 0; i < chords && !r->bad; i++) {
-        const ChordEntry *e = &cl->chords[i];
-        if (e->layer < 0 || e->layer >= layers) r->bad = true;
-        if ((e->act == CA_LAYER_ONESHOT || e->act == CA_LAYER_TOGGLE || e->act == CA_LAYER_SWITCH) &&
-            (e->targetLayer < 0 || e->targetLayer >= layers)) r->bad = true;
-        if (e->act == CA_MACRO && (e->p1 < 0 || e->p1 >= macros)) r->bad = true;
-    }
-    if (r->bad) { HeapFree(GetProcessHeap(), 0, cl); return NULL; }
-    return cl;   // 처음부터 조합 수만큼이다 — 줄일 것이 없다
+    // 참조 무결성: 매크로 단계가 실제로 있는 것을 가리켜야 한다
+    for (unsigned i = 0; i < macros && !r->bad; i++)
+        if (cl->macros[i].count > (int)steps || cl->macros[i].first > (int)steps - cl->macros[i].count) r->bad = true;
+    for (unsigned i = 0; i < steps && !r->bad; i++)
+        if (!TextAtOk(cl, cl->steps[i].text)) r->bad = true;
+    if (r->bad) { ChordLayout_Free(cl); return NULL; }
+    // 층마다 첫 조합의 자리 (층 순서로 놓였음을 위에서 확인했다)
+    int cnt[CL_MAX_LAYERS + 1] = { 0 };
+    for (unsigned i = 0; i < chords; i++) cnt[cl->chords[i].layer + 1]++;
+    for (int l = 0; l < CL_MAX_LAYERS; l++) cnt[l + 1] += cnt[l];
+    for (int l = 0; l <= CL_MAX_LAYERS; l++) cl->layerFirst[l] = (unsigned short)cnt[l];
+    cl->finished = true;
+    return cl;
 }
 static bool ReadSeq(Rd *r, const wchar_t *jmbPath, LayoutConfig *out, JLayError *err) {
     SeqLayout *sl = (SeqLayout *)calloc(1, sizeof(SeqLayout));
@@ -232,8 +244,8 @@ static bool ReadSeq(Rd *r, const wchar_t *jmbPath, LayoutConfig *out, JLayError 
     sl->ja = GetI32(r);                   // 판 10
     if (sl->ja < 0 || sl->ja > 1 || (sl->ja && sl->zh)) r->bad = true;
     GetStr(r, sl->connFile, 64);          // 판 11
-    unsigned hasChord = Get32(r);
-    if (r->bad || !sl->dictFile[0]) { SeqLayout_Free(sl); return false; }
+    unsigned hasChord = Get8(r);
+    if (r->bad || hasChord > 1 || !sl->dictFile[0]) { SeqLayout_Free(sl); return false; }
     if (hasChord) {                       // 앞단 조합 인식기 (§6.3)
         sl->chord = ReadChordTable(r);
         if (!sl->chord) { SeqLayout_Free(sl); return false; }
@@ -298,7 +310,7 @@ bool JLay_Load(const wchar_t *path, LayoutConfig *out, JLayError *err) {
     wchar_t name[64] = L"", abbrev[8] = L"";
     GetStr(&r, name, 64);
     GetStr(&r, abbrev, 8);
-    out->kbdVariant = GetI32(&r);
+    out->kbdVariant = (int)Get8(&r);
     bool ok = false;
     switch (kind) {
         case LAYOUT_TYPE_PASSTHROUGH:
@@ -342,7 +354,7 @@ bool JLay_LoadHeader(const wchar_t *path, LayoutConfig *out, JLayError *err) {
     wchar_t name[64] = L"", abbrev[8] = L"";
     GetStr(&r, name, 64);
     GetStr(&r, abbrev, 8);
-    out->kbdVariant = GetI32(&r);
+    out->kbdVariant = (int)Get8(&r);
     free(file);
     if (r.bad) { *err = JLAY_E_LAYOUT; return false; }
     out->type = (LayoutType)kind;
@@ -364,9 +376,9 @@ bool JLay_LoadDeferredBody(LayoutConfig *L) {
     return true;
 }
 
-bool JLay_IsStale(const wchar_t *jmbPath, const wchar_t *jmtPath) {
+bool JLay_IsStale(const wchar_t *jmbPath, const wchar_t *srcPath) {
     WIN32_FILE_ATTRIBUTE_DATA src;
-    if (!GetFileAttributesExW(jmtPath, GetFileExInfoStandard, &src)) return false;   // 원본이 없으면 판단하지 않는다
+    if (!GetFileAttributesExW(srcPath, GetFileExInfoStandard, &src)) return false;   // 원본이 없으면 판단하지 않는다
     size_t len = 0;
     unsigned char *file = ReadWhole(jmbPath, &len);
     if (!file) return true;                                                          // 산출물이 없다
@@ -381,11 +393,11 @@ bool JLay_IsStale(const wchar_t *jmbPath, const wchar_t *jmtPath) {
     return stale;
 }
 
-bool JLay_BuiltPath(const wchar_t *jmtPath, wchar_t *out, size_t cch) {
-    if (!jmtPath || !out || cch == 0) return false;
-    size_t n = wcslen(jmtPath);
-    if (n < 5 || _wcsicmp(jmtPath + n - 4, L".jmt") != 0) return false;
-    int w = _snwprintf(out, cch, L"%.*ls.v%u.jmb", (int)(n - 4), jmtPath, (unsigned)JLAY_FORMAT_VERSION);
+bool JLay_BuiltPath(const wchar_t *srcPath, wchar_t *out, size_t cch) {
+    if (!srcPath || !out || cch == 0) return false;
+    size_t n = wcslen(srcPath);
+    if (n < 5 || _wcsicmp(srcPath + n - 4, L".rke") != 0) return false;
+    int w = _snwprintf(out, cch, L"%.*ls.v%u.rkk", (int)(n - 4), srcPath, (unsigned)JLAY_FORMAT_VERSION);
     if (w < 0 || (size_t)w >= cch) { out[0] = L'\0'; return false; }
     return true;
 }

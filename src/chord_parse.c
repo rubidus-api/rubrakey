@@ -101,6 +101,39 @@ static int ModNameToBit(const wchar_t *n) {
     if (!_wcsicmp(n, L"rgui") || !_wcsicmp(n, L"rwin")) return CMOD_RGUI;
     return 0;
 }
+// 거꾸로: 가상키 → 이름 (.rke 로 옮길 때, rke_write.c). 맨 처음 맞는 이름을 준다.
+bool ChordLayout_KeyName(int vk, int ext, wchar_t *out, size_t cap) {
+    static const wchar_t *const names[] = {
+        L"left", L"right", L"up", L"down", L"home", L"end", L"pgup", L"pgdn", L"insert", L"delete", L"apps", L"prtsc",
+        L"numlock", L"scrolllock", L"capslock", L"volup", L"voldown", L"mute", L"mnext", L"mprev", L"mstop", L"mplay",
+        L"browserback", L"browserfwd", L"browserrefresh", L"browserhome", L"mail", L"mediasel", L"calc", L"sleep",
+        L"back", L"enter", L"tab", L"space", L"esc", L"pause", L"lshift", L"rshift", L"lctrl", L"rctrl", L"lalt", L"ralt",
+        L"lwin", L"rwin", L"kpadd", L"kpsub", L"kpmul", L"kpdiv", L"kpdot", L"kpenter", NULL };
+    wchar_t buf[16];
+    bool ex;
+    for (int i = 0; names[i]; i++)
+        if (KeyNameToVK(names[i], &ex) == vk && (int)ex == (ext ? 1 : 0)) { lstrcpynW(out, names[i], (int)cap); return true; }
+    for (int d = 0; d <= 9; d++) {
+        swprintf(buf, 16, L"kp%d", d);
+        if (KeyNameToVK(buf, &ex) == vk && (int)ex == (ext ? 1 : 0)) { lstrcpynW(out, buf, (int)cap); return true; }
+    }
+    for (int f = 1; f <= 24; f++) {
+        swprintf(buf, 16, L"f%d", f);
+        if (KeyNameToVK(buf, &ex) == vk && (int)ex == (ext ? 1 : 0)) { lstrcpynW(out, buf, (int)cap); return true; }
+    }
+    if (!ext && vk >= 'A' && vk <= 'Z') { buf[0] = (wchar_t)(L'a' + (vk - 'A')); buf[1] = 0; lstrcpynW(out, buf, (int)cap); return true; }
+    if (!ext && vk >= '0' && vk <= '9') { buf[0] = (wchar_t)vk; buf[1] = 0; lstrcpynW(out, buf, (int)cap); return true; }
+    return false;
+}
+const wchar_t *ChordLayout_ModName(int bit) {
+    switch (bit) {
+        case CMOD_LSHIFT: return L"shift";  case CMOD_RSHIFT: return L"rshift";
+        case CMOD_LCTRL:  return L"ctrl";   case CMOD_RCTRL:  return L"rctrl";
+        case CMOD_LALT:   return L"alt";    case CMOD_RALT:   return L"ralt";
+        case CMOD_LGUI:   return L"win";    case CMOD_RGUI:   return L"rwin";
+    }
+    return NULL;
+}
 static int LayerFind(ChordLayout *cl, const wchar_t *name) {
     for (int i = 0; i < cl->layerCount; i++) if (!_wcsicmp(cl->layerNames[i], name)) return i;
     return -1;
@@ -155,9 +188,9 @@ static bool StrictInt(const wchar_t *t, long lo, long hi, int *out) {
 }
 #define PA_OK        0
 #define PA_BAD       1   // 모르는 동작·이름, 여분 토큰, 잘못된 숫자
-#define PA_TEXT_LONG 2   // 문자열이 ChordEntry.text 에 들어가지 않는다
+#define PA_TEXT_LONG 2   // 문자열이 ChordDraft.text 에 들어가지 않는다
 
-static int ParseAction(ChordLayout *cl, ChordEntry *e, const wchar_t *rhs) {
+static int ParseAction(ChordLayout *cl, ChordDraft *e, const wchar_t *rhs) {
     wchar_t t[ACT_MAXTOK][32];
     int n = ActTokens(rhs, t);
     if (n >= 1) {
@@ -241,7 +274,7 @@ static bool ParenArg(const wchar_t *tok, const wchar_t *name, wchar_t *arg, size
     wmemcpy(arg, tok + k + 1, a); arg[a] = L'\0';
     return true;
 }
-static int ParseActionV3(ChordLayout *cl, ChordEntry *e, const wchar_t *rhs, int isHold, bool forInput) {
+static int ParseActionV3(ChordLayout *cl, ChordDraft *e, const wchar_t *rhs, int isHold, bool forInput) {
     const wchar_t *p = SkipWs(rhs);
     if (!wcsncmp(p, L"symbol", 6) && (p[6] == L' ' || p[6] == L'\t' || p[6] == L'"')) {
         // §6.3: OS 재주입 없이 현재 엔진으로 보내는 논리 입력. 엔진이 있는 자판에서만 쓴다.
@@ -292,6 +325,12 @@ static int ParseActionV3(ChordLayout *cl, ChordEntry *e, const wchar_t *rhs, int
         if (ParenArg(t[1], L"mod", arg, 32)) { e->act = CA_MOD_ONESHOT; e->mod = ModNameToBit(arg); return e->mod ? PA_OK : PA_BAD; }
         if (ParenArg(t[1], L"layer", arg, 32)) { e->act = CA_LAYER_ONESHOT; e->targetLayer = LayerFindOrAdd(cl, arg); return e->targetLayer >= 0 ? PA_OK : PA_BAD; }
         return PA_BAD;
+    }
+    if (!_wcsicmp(t[0], L"reset")) {                        // reset layer(x): 걸린 것을 모두 풀고 그 층으로 (조합만)
+        if (n != 2 || !ParenArg(t[1], L"layer", arg, 32) || isHold) return PA_BAD;
+        e->act = CA_RESET;
+        e->targetLayer = LayerFindOrAdd(cl, arg);
+        return e->targetLayer >= 0 ? PA_OK : PA_BAD;
     }
     if (!_wcsicmp(t[0], L"toggle") || !_wcsicmp(t[0], L"switch")) {
         if (n != 2 || !ParenArg(t[1], L"layer", arg, 32)) return PA_BAD;
@@ -358,11 +397,9 @@ static int ParseMacroStep(ChordLayout *cl, ChordMacroStep *st, const wchar_t *li
         if (*p != L'"') return PA_BAD;
         if (!Klay_ParseQuoted(&p, buf, 256)) return PA_STRING;
         if (!AtEnd(p)) return PA_BAD;
-        size_t len = wcslen(buf);
-        if (cl->macroTextLen + (int)len + 1 > CL_MACRO_TEXT) return PA_TEXT_LONG;
-        st->kind = MS_TEXT; st->textOff = (unsigned short)cl->macroTextLen; st->textLen = (unsigned short)len;
-        wmemcpy(cl->macroText + cl->macroTextLen, buf, len + 1);
-        cl->macroTextLen += (int)len + 1;
+        int at = ChordLayout_Intern(cl, buf);
+        if (at < 0) return PA_TEXT_LONG;
+        st->kind = MS_TEXT; st->text = (unsigned short)at;
         return PA_OK;
     }
     wchar_t t[ACT_MAXTOK][32];
@@ -372,7 +409,7 @@ static int ParseMacroStep(ChordLayout *cl, ChordMacroStep *st, const wchar_t *li
     if (!_wcsicmp(t[0], L"wait")) {
         int ms;
         if (n != 2 || !StrictInt(t[1], 1, 2000, &ms)) return PA_MACRO;
-        st->kind = MS_WAIT; st->p1 = ms; return PA_OK;
+        st->kind = MS_WAIT; st->p1 = (short)ms; return PA_OK;
     }
     if (!_wcsicmp(t[0], L"with")) {
         if (n != 2 || !ParenArg(t[1], L"mods", arg, 32) || *withDepth != 0) return PA_BAD;
@@ -386,19 +423,19 @@ static int ParseMacroStep(ChordLayout *cl, ChordMacroStep *st, const wchar_t *li
             if (!c2) break;
             m = c2 + 1;
         }
-        st->kind = MS_WITH; st->mod = mod; (*withDepth)++; return PA_OK;
+        st->kind = MS_WITH; st->mod = (unsigned char)mod; (*withDepth)++; return PA_OK;
     }
     if (!_wcsicmp(t[0], L"endwith")) {
         if (n != 1 || *withDepth != 1) return PA_BAD;
         st->kind = MS_ENDWITH; (*withDepth)--; return PA_OK;
     }
     // key / pointer 는 조합 동작과 같은 문법을 쓴다
-    ChordEntry tmp; memset(&tmp, 0, sizeof tmp); tmp.targetLayer = -1;
+    ChordDraft tmp; memset(&tmp, 0, sizeof tmp); tmp.targetLayer = -1;
     int rc = ParseActionV3(cl, &tmp, p, 0, false);   // 매크로 안에서는 symbol 을 쓰지 않는다
     if (rc != PA_OK) return rc == PA_STRING ? PA_STRING : PA_BAD;
-    if (tmp.act == CA_KEY) { st->kind = MS_KEY; st->vk = tmp.vk; st->mod = tmp.mod; st->p1 = tmp.keyExt; return PA_OK; }
+    if (tmp.act == CA_KEY) { st->kind = MS_KEY; st->vk = (unsigned char)tmp.vk; st->mod = (unsigned char)tmp.mod; st->p1 = (short)tmp.keyExt; return PA_OK; }
     if (tmp.act == CA_PTR_MOVE || tmp.act == CA_PTR_BTN || tmp.act == CA_PTR_WHEEL) {
-        st->kind = MS_PTR; st->vk = (int)tmp.act; st->p1 = tmp.p1; st->p2 = tmp.p2; st->prof = tmp.prof; return PA_OK;
+        st->kind = MS_PTR; st->vk = (unsigned char)tmp.act; st->p1 = (short)tmp.p1; st->p2 = (short)tmp.p2; st->prof = (signed char)tmp.prof; return PA_OK;
     }
     return PA_BAD;   // 매크로 안에서는 레이어·원샷·매크로 호출을 쓰지 않는다 (§6.6: 유한한 동작열)
 }
@@ -445,12 +482,9 @@ ChordLayout *ChordLayout_LoadFromLines(const KlayLines *L, KlayDiag *diag) {
 // forInput = 입력 자판(`Type = input`)의 앞단으로 읽는다 (RFC-0016 §6.3):
 //   `symbol` 을 허용하고, 순차 엔진의 지시문(Dictionary·OnUnmatched·Engine)은 여기서 지나친다.
 ChordLayout *ChordLayout_LoadFromLinesEx(const KlayLines *L, KlayDiag *diag, bool forInput) {
-    ChordLayout *cl = (ChordLayout*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(ChordLayout));
+    ChordLayout *cl = ChordLayout_New(CL_MAX_CHORDS);
     if (!cl) return NULL;
     wcscpy_s(cl->name, 64, L"chord");
-    for (int i = 0; i < 128; i++) cl->keyBit[i] = -1;
-    wcscpy_s(cl->layerNames[0], 32, L"base");
-    cl->layerCount = 1;
     int curLayer = 0;
     int inMacro = -1, withDepth = 0, macroLine = 0;   // Macro 블록 (§6.6)
     bool bad = false;   // 잘못된 글쇠/동작 참조 발견 시 파일 전체 거부 (RFC-0004 P1-3)
@@ -463,7 +497,7 @@ ChordLayout *ChordLayout_LoadFromLinesEx(const KlayLines *L, KlayDiag *diag, boo
     cl->comboTermMs = 50; cl->holdTermMs = 200; cl->holdPolicy = CHORD_HOLD_INTERRUPT;
     // 각 조합을 정의한 파일 (상속 덮어쓰기 판정, RFC-0016 §4). 로드마다 따로 — 설정창·입력 스레드가 겹쳐도 안전.
     unsigned char *srcFile = (unsigned char *)calloc(CL_MAX_CHORDS, 1);
-    if (!srcFile) { HeapFree(GetProcessHeap(), 0, cl); return NULL; }
+    if (!srcFile) { ChordLayout_Free(cl); return NULL; }
     int lineno = 0;
 
     wchar_t line[256];
@@ -489,7 +523,7 @@ ChordLayout *ChordLayout_LoadFromLinesEx(const KlayLines *L, KlayDiag *diag, boo
             size_t nk = wcslen(keys);
             for (size_t i = 0; i < nk; i++) {
                 int b = bit + (int)i;
-                if ((unsigned)keys[i] < 128 && b >= 0 && b < 32) cl->keyBit[(int)keys[i]] = b;
+                if ((unsigned)keys[i] < 128 && b >= 0 && b < 32) cl->keyBit[(int)keys[i]] = (signed char)b;
                 else { FAIL(col0 + 4 + (int)i, L"E-JMT-RANGE", L"Key: bit out of range (0..31) or non-ASCII key", L"bits 0..31; a key list takes consecutive bits from the start bit"); break; }
             }
         }
@@ -517,7 +551,7 @@ ChordLayout *ChordLayout_LoadFromLinesEx(const KlayLines *L, KlayDiag *diag, boo
             int rc = ParseMacroStep(cl, &st, p, &withDepth);
             if (rc == PA_OK) { cl->steps[cl->stepCount++] = st; cl->macros[inMacro].count++; }
             else if (rc == PA_STRING) FAIL(col0, L"E-JMT-STRING", L"bad string in a macro step", NULL);
-            else if (rc == PA_TEXT_LONG) FAIL(col0, L"E-JMT-LIMIT", L"macro text pool is full (max 512 characters)", NULL);
+            else if (rc == PA_TEXT_LONG) FAIL(col0, L"E-JMT-LIMIT", L"the text pool is full (max 65535 characters)", NULL);
             else if (rc == PA_MACRO) FAIL(col0, L"E-JMT-RANGE", L"wait must be 1..2000 ms", NULL);
             else FAIL(col0, L"E-JMT-ACTION", L"unknown macro step",
                       L"steps: text \"...\", key NAME [mods(...)], pointer ..., wait <ms>, with mods(...) / endwith");
@@ -551,7 +585,7 @@ ChordLayout *ChordLayout_LoadFromLinesEx(const KlayLines *L, KlayDiag *diag, boo
                     mask |= (1u << kb);
                 }
                 if (ok && mask) {
-                    ChordEntry ne; memset(&ne, 0, sizeof(ne));
+                    ChordDraft ne; memset(&ne, 0, sizeof(ne));
                     ne.mask = mask; ne.layer = curLayer; ne.targetLayer = -1; ne.isHold = isHold;
                     TrimEnds(rhs);
                     int pr = cl->v3 ? ParseActionV3(cl, &ne, rhs, isHold, forInput) : ParseAction(cl, &ne, rhs);
@@ -561,8 +595,10 @@ ChordLayout *ChordLayout_LoadFromLinesEx(const KlayLines *L, KlayDiag *diag, boo
                         int dup = -1;
                         for (int j = 0; j < cl->chordCount; j++)
                             if (cl->chords[j].mask == mask && cl->chords[j].layer == curLayer && cl->chords[j].isHold == isHold) { dup = j; break; }
-                        if (dup < 0) { srcFile[cl->chordCount] = (unsigned char)L->v[li].file; cl->chords[cl->chordCount++] = ne; }
-                        else if (srcFile[dup] != (unsigned char)L->v[li].file) { cl->chords[dup] = ne; srcFile[dup] = (unsigned char)L->v[li].file; }
+                        ChordEntry packed;
+                        if (!ChordLayout_Pack(cl, &ne, &packed)) FAIL(col0, L"E-JMT-LIMIT", L"this chord does not fit the table (text pool full or a value out of range)", NULL);
+                        else if (dup < 0) { srcFile[cl->chordCount] = (unsigned char)L->v[li].file; cl->chords[cl->chordCount++] = packed; }
+                        else if (srcFile[dup] != (unsigned char)L->v[li].file) { cl->chords[dup] = packed; srcFile[dup] = (unsigned char)L->v[li].file; }
                         else if (cl->v3) FAIL(col0, L"E-JMT-DUP-CHORD", L"same chord defined twice in this file",
                                               L"remove one of the two lines (in format version 3 this is an error)");
                         else KlayDiag_Add(diag, KLAY_SEV_WARNING, lineno, col0, L"W-JMT-DUP-CHORD",
@@ -606,21 +642,13 @@ ChordLayout *ChordLayout_LoadFromLinesEx(const KlayLines *L, KlayDiag *diag, boo
         }
     }
     free(srcFile);
-    if (bad) { HeapFree(GetProcessHeap(), 0, cl); return NULL; }   // 부분 로드 대신 명시적 실패
-    // 정확 크기로 축소 재할당 (RFC-0011 P0): 고정 배열 chords[2048] 전체(≈182KB)를 모든 호스트
-    // 프로세스가 지는 대신, 실제 조합 수만큼만. 구조체 선언은 그대로 두되 할당만 줄인다 —
-    // 소비자는 chords[0..chordCount) 만 읽는다(전체 memcpy/sizeof(ChordLayout) 사용처 없음 확인).
-    {
-        size_t need = offsetof(ChordLayout, chords) + (size_t)cl->chordCount * sizeof(ChordEntry);
-        ChordLayout *shrunk = (ChordLayout*)HeapAlloc(GetProcessHeap(), 0, need);
-        if (shrunk) { memcpy(shrunk, cl, need); HeapFree(GetProcessHeap(), 0, cl); cl = shrunk; }
-    }
-    return cl;
+    if (bad) { ChordLayout_Free(cl); return NULL; }   // 부분 로드 대신 명시적 실패
+    return ChordLayout_Finish(cl);   // 층 순서로 놓고 딱 맞게 줄인다 (RFC-0026 §5)
 }
 #undef FAIL
 
 // ── v4 빌더가 쓰는 다리 (RFC-0018) ────────────────────────────────────────────
-int ChordLayout_ActionText(ChordLayout *cl, ChordEntry *e, const wchar_t *rhs, int isHold, bool forInput) {
+int ChordLayout_ActionText(ChordLayout *cl, ChordDraft *e, const wchar_t *rhs, int isHold, bool forInput) {
     return ParseActionV3(cl, e, rhs, isHold, forInput);
 }
 int ChordLayout_MacroStepText(ChordLayout *cl, ChordMacroStep *st, const wchar_t *line, int *withDepth) {

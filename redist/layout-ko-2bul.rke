@@ -1,0 +1,20 @@
+rke 1.
+rem 두벌식 표준 (KS X 5002) — 자모통 정본, 손으로 적은 v4 자판.
+rem 근거: 표준 배열과 자모통 내장 표(src/layout.c).
+rem 두 벌이므로 **자리를 적지 않는다** — 자음이 초성인지 종성인지 겹받침인지는
+rem 오토마타가 정한다(RFC-0018 §4.1 의 아홉 자리).
+name 두벌식 표준.
+abbrev KO2S.
+license "공개 표준 배열(KS X 5002). 이 파일의 표기는 자모통의 것이다.".
+engine hangul.
+rem 자음 — 왼손
+jamo acdefgqrstvwxz ㅁㅊㅇㄷㄹㅎㅂㄱㄴㅅㅍㅈㅌㅋ.
+rem 모음 — 오른손
+jamo bhijklmnopuy ㅠㅗㅑㅓㅏㅣㅡㅜㅐㅔㅕㅛ.
+rem 윗글쇠 — 글쇠 문자열이 그대로 면을 말한다 ("Q" 는 Shift+q).
+rem 숨은 기본값을 두지 않는다 — 민글쇠와 같은 자리도 그대로 적는다.
+jamo ABCDEFGHIJKLMNOP ㅁㅠㅊㅇㄸㄹㅎㅗㅑㅓㅏㅣㅡㅜㅒㅖ, QRSTUVWXYZ ㅃㄲㄴㅆㅕㅍㅉㅌㅛㅋ.
+rem 겹받침·겹모음 — 이어 친 두 낱자가 하나로
+combine jong ㄱㅅㄳ ㄴㅈㄵ ㄴㅎㄶ ㄹㄱㄺ ㄹㅁㄻ ㄹㅂㄼ ㄹㅅㄽ ㄹㅌㄾ ㄹㅍㄿ ㄹㅎㅀ
+             ㅂㅅㅄ.
+combine mid ㅗㅏㅘ ㅗㅐㅙ ㅗㅣㅚ ㅜㅓㅝ ㅜㅔㅞ ㅜㅣㅟ ㅡㅣㅢ.

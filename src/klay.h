@@ -34,7 +34,7 @@ void Klay_DiagFormat(const KlayDiag *d, const wchar_t *file, wchar_t *out, size_
 // ── 머리부 메타데이터 (RFC-0011 P2) ─────────────────────────────────────────────────
 typedef struct KlayMeta {
     int     formatVersion;      // 없으면 1
-    wchar_t id[64], version[32], author[128], license[64];
+    wchar_t id[64], version[32], author[128], license[160];
     wchar_t homepage[160], description[160], locale[16], requires[16];
 } KlayMeta;
 
@@ -84,6 +84,9 @@ void KlayLines_Free(KlayLines *L);
 bool Klay_WriteV4(const LayoutConfig *lc, wchar_t *out, size_t cch);
 // 내장 자판 하나를 v4 문법으로 (ko_3bul·ko_2bul·en_dvorak·en_qwerty).
 bool Klay_BuiltinTextV4(const wchar_t *name, wchar_t *out, size_t cch, wchar_t *why, size_t whyCch);
+struct HangulLayout;
+// 내장 자판의 표. lcOut->pHangulLayout 은 hlOut 을 가리킨다(한글일 때) — 둘 다 호출자 것.
+bool Klay_BuiltinTables(const wchar_t *name, LayoutConfig *lcOut, struct HangulLayout *hlOut, wchar_t *why, size_t whyCch);
 bool Klay_BuiltinText(const wchar_t *name, wchar_t *out, size_t cch, wchar_t *why, size_t whyCch);
 
 // 통합 자판 설정파일(.jmt) 로더. 파일 첫머리의 `Type =` 값으로 종류를 정한다:
@@ -96,3 +99,6 @@ bool Klay_BuiltinText(const wchar_t *name, wchar_t *out, size_t cch, wchar_t *wh
 // diag(NULL 허용): 진단을 모은다(경고 포함). meta(NULL 허용): 머리부 메타데이터.
 bool Klay_Load(const wchar_t *path, LayoutConfig *out, KlayDiag *diag);
 bool Klay_LoadEx(const wchar_t *path, LayoutConfig *out, KlayDiag *diag, KlayMeta *meta);
+// 위 둘은 .rke 만 읽는다 (RFC-0026 D2). 옛 .jmt(1~4판)는 이것으로만 — rubrakey --convert 와 가져오기의 중간 파일,
+// 그리고 옛 읽기를 지키는 시험만 쓴다.
+bool Klay_LoadLegacy(const wchar_t *path, LayoutConfig *out, KlayDiag *diag, KlayMeta *meta);

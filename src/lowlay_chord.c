@@ -162,9 +162,20 @@ static bool AddChord(ChordLayout *cl, const LowForm *f, int layer, bool isHold, 
         ChErr(diag, f, L"E-JMT-ACTION", L"this action cannot be read", NULL);
         return false;
     }
-    ChordEntry e;
+    ChordDraft e;
     memset(&e, 0, sizeof e);
-    e.mask = mask; e.layer = layer; e.isHold = isHold ? 1 : 0;
+    {   // 글자는 조합 하나에 255자까지 (ChordDraft.text) — 넘치면 "모르는 동작"이 아니라 길이를 말한다
+        const LowItem *v = LowForm_Item(f, beAt + 2);
+        const LowItem *w = LowForm_Item(f, beAt + 1);
+        if (w && w->kind == LOW_ITEM_TOK && w->tok.kind == LOW_NAME &&
+            (!wcscmp(w->tok.name, L"text") || !wcscmp(w->tok.name, L"symbol")) &&
+            v && v->kind == LOW_ITEM_TOK && v->tok.kind == LOW_STR && wcslen(v->tok.str) >= sizeof e.text / sizeof e.text[0]) {
+            ChErr(diag, f, L"E-JMT-TEXT-LONG", L"a chord's text is longer than 255 characters",
+                  L"split it into a macro: macro name, text \"...\", text \"...\".");
+            return false;
+        }
+    }
+    e.mask = mask; e.layer = layer; e.isHold = isHold ? 1 : 0; e.targetLayer = -1;
     int rc = ChordLayout_ActionText(cl, &e, rhs, e.isHold, forInput);
     if (rc != 0 && !forInput && !wcsncmp(rhs, L"symbol", 6)) {
         ChErr(diag, f, L"E-JMT-SYMBOL", L"symbol feeds an engine, and this layout has none",
@@ -173,10 +184,13 @@ static bool AddChord(ChordLayout *cl, const LowForm *f, int layer, bool isHold, 
     }
     if (rc != 0) {
         ChErr(diag, f, L"E-JMT-ACTION", L"this action is not one the engine knows",
-              L"text, key, mod, layer, oneshot, momentary, toggle, switch, pointer, mouse, macro, cancel");
+              L"text, key, mod, layer, oneshot, momentary, toggle, switch, reset, pointer, mouse, macro, cancel");
         return false;
     }
-    cl->chords[cl->chordCount++] = e;
+    if (!ChordLayout_Add(cl, &e)) {
+        ChErr(diag, f, L"E-JMT-RANGE", L"this chord does not fit the table (text pool full or a value out of range)", NULL);
+        return false;
+    }
     return true;
 }
 
@@ -213,16 +227,11 @@ static bool AddMacro(ChordLayout *cl, const LowForm *f, KlayDiag *diag) {
 }
 
 bool LowBuild_Chord(const LowTree *t, const LowCheckResult *c, ChordLayout *cl, KlayDiag *diag) {
-    memset(cl, 0, sizeof *cl);
+    // cl 은 ChordLayout_New 가 만든 빈 표다 (keyBit -1, 0 번 층 base, 기본 타이밍)
     lstrcpynW(cl->name, c->name[0] ? c->name : L"chord", 64);
     cl->v3 = 1;                                  // v4 는 언제나 3판 판정 규칙을 쓴다
-    cl->comboTermMs = 50;
-    cl->holdTermMs = 200;
-    cl->holdPolicy = CHORD_HOLD_INTERRUPT;
-    for (int i = 0; i < 128; i++) cl->keyBit[i] = -1;
-    ChordLayout_LayerId(cl, L"base");            // 0 번은 언제나 base
     bool ok = true;
-    const bool forInput = !wcscmp(c->engine, L"hangul");   // 한글 자판의 앞단 조합 (RFC-0007)
+    const bool forInput = !wcscmp(c->engine, L"hangul") || !wcscmp(c->engine, L"dict");   // 엔진 앞단 조합 (RFC-0007 한글, RFC-0016 §6.3 사전)
 
     // 1) 글쇠와 타이밍 먼저 — 조합이 그것을 가리킨다
     int bit = 0;
@@ -238,7 +247,7 @@ bool LowBuild_Chord(const LowTree *t, const LowCheckResult *c, ChordLayout *cl, 
                     int ch = (int)it->tok.str[k];
                     if (ch < 0 || ch > 127) { ChErr(diag, f, L"E-JMT-ASCII", L"a chord key must be an ASCII character", NULL); ok = false; continue; }
                     if (bit > 31) { ChErr(diag, f, L"E-JMT-RANGE", L"a chord layout holds at most 32 keys", NULL); ok = false; continue; }
-                    cl->keyBit[ch] = bit++;
+                    cl->keyBit[ch] = (signed char)bit++;
                 }
             }
         } else if (!wcscmp(head, L"chordterm") || !wcscmp(head, L"holdterm")) {

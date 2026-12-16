@@ -14,7 +14,7 @@ static const struct { const wchar_t *abbrev; unsigned rgb; } kKnown[] = {
     { L"KOEX", 0xFDE68Au },                           // 예제 한글 — 샌드 골드
     { L"ENQW", 0xF3F4F6u },                           // QWERTY — 은백색
     { L"ENDV", 0xFECACAu }, { L"ENDX", 0xFECACAu },   // Dvorak — 코랄 블러시
-    { L"ENAR", 0xFEF08Au },                           // ARTSEY — 연레몬
+    { L"ENCH", 0xFEF08Au },                           // 조합 예제 — 연레몬
     { L"ZHSP", 0xFDE047u },                           // 중국어 간체 — 황금
     { L"ZHTP", 0xFDBA74u },                           // 중국어 번체 — 밝은 주황
     { L"JARO", 0xF9A8D4u },                           // 일본어 — 벚꽃 분홍

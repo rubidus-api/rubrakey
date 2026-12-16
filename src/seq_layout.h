@@ -136,6 +136,11 @@ typedef struct SeqResult {
 // 자판 줄에서 읽는다. layoutPath 는 자판 파일의 전체 경로(사전을 그 옆에서 먼저 찾는다, NULL 허용).
 SeqLayout *SeqLayout_LoadFromLines(const KlayLines *L, const wchar_t *layoutPath, KlayDiag *diag);
 SeqLayout *SeqLayout_LoadFromFile(const wchar_t *path, KlayDiag *diag);
+// .rke (RFC-0026) 와 옛 줄이 함께 쓰는 길: 빈 자판 → 설정 하나씩 → 끝 점검(사전 열기까지).
+//   what: dictionary candidates convertkey onunmatched chinese japanese connection tones scheme (scheme 만 v2).
+SeqLayout *SeqLayout_New(void);
+bool       SeqLayout_Set(SeqLayout *sl, const wchar_t *what, const wchar_t *v1, const wchar_t *v2, KlayDiag *diag, int line, int col);
+bool       SeqLayout_Finish(SeqLayout *sl, const wchar_t *layoutPath, KlayDiag *diag);
 void       SeqLayout_Free(SeqLayout *sl);
 // 자판을 고를 때의 전수 점검 (사전 데이터까지). 통과 못 하면 이 자판을 쓰지 않는다.
 bool       SeqLayout_Verify(const SeqLayout *sl, KlayDiag *diag);
