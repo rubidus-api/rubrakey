@@ -1,7 +1,7 @@
 #include "rubrakey.h"
+#include "profile_langs.h"
 
 static const WCHAR c_szProfileDesc[] = L"RubraKey IME";
-static const LANGID c_langIdKorean = MAKELANGID(LANG_KOREAN, SUBLANG_KOREAN);
 
 // 모던 Windows(Store/UWP 앱·시스템 트레이) 지원 카테고리. 이 MinGW의 msctf.h엔 없어 직접 정의한다.
 // 미등록 시 IME가 데스크톱 앱(메모장 등)에선 되지만 Store/UWP 앱과 Win10/11 모던 입력 전환에서
@@ -21,35 +21,73 @@ extern HINSTANCE g_hInst;   // dllmain.c — 프로파일 아이콘을 이 DLL�
 
 #define PROFILE_ICON_RESID 100   // src/rubrakey.rc 의 아이콘 리소스 ID
 
+// 언어 번호 → 프로필 GUID (profile_langs.c 의 표와 같은 순서).
+static const GUID *ProfileGuid(int lang) {
+    return lang == PROFILE_LANG_EN ? &GUID_Profile_RubraKey_En : &GUID_Profile_RubraKey;
+}
+
+// 설치기가 고른 언어 (RFC-0027 §3). 32비트 DLL 도 같은 값을 읽도록 64비트 보기를 연다.
+static unsigned ReadLangMask(void) {
+    HKEY key = NULL;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, PROFILE_LANGS_KEY, 0, KEY_READ | KEY_WOW64_64KEY, &key) != ERROR_SUCCESS)
+        return ProfileLangs_Mask(NULL, NULL, 0);
+    enum { MAXV = 16 };
+    wchar_t names[MAXV][32];
+    const wchar_t *ptrs[MAXV];
+    unsigned vals[MAXV];
+    size_t n = 0;
+    for (DWORD i = 0; n < MAXV; ++i) {
+        DWORD cch = 32, type = 0, v = 0, cb = sizeof v;
+        LONG rc = RegEnumValueW(key, i, names[n], &cch, NULL, &type, (BYTE*)&v, &cb);
+        if (rc == ERROR_NO_MORE_ITEMS) break;
+        if (rc != ERROR_SUCCESS || type != REG_DWORD) continue;
+        ptrs[n] = names[n];
+        vals[n] = v;
+        ++n;
+    }
+    RegCloseKey(key);
+    return ProfileLangs_Mask(ptrs, vals, n);
+}
+
 HRESULT RegisterProfiles(void) {
     // 모던 API(ITfInputProcessorProfileMgr::RegisterProfile)로 등록해야 Win11 트레이 입력표시기가
     // 우리 브랜딩 아이콘("루브라키")을 표시한다(구형 AddLanguageProfile은 표시기가 아이콘을 못 집음).
     // 아이콘 인덱스는 '음수 = 리소스 ID' 규약(SampleIME도 -IDIS_SAMPLEIME 전달) → -100.
+    // 고른 언어마다 프로필 하나, 고르지 않은 언어의 프로필은 지운다 — 몇 번 불러도 같다 (RFC-0027).
     ITfInputProcessorProfiles *pProfiles = NULL;
     HRESULT hr = CoCreateInstance(&CLSID_TF_InputProcessorProfiles, NULL, CLSCTX_INPROC_SERVER, &IID_ITfInputProcessorProfiles, (void**)&pProfiles);
     if (FAILED(hr)) return hr;
 
+    unsigned mask = ReadLangMask();
+    WCHAR szDll[MAX_PATH] = {0};
+    DWORD n = GetModuleFileNameW(g_hInst, szDll, MAX_PATH);
     ITfInputProcessorProfileMgr *pMgr = NULL;
-    hr = pProfiles->lpVtbl->QueryInterface(pProfiles, &IID_ITfInputProcessorProfileMgr, (void**)&pMgr);
-    if (SUCCEEDED(hr) && pMgr) {
-        WCHAR szDll[MAX_PATH] = {0};
-        DWORD n = GetModuleFileNameW(g_hInst, szDll, MAX_PATH);
-        hr = pMgr->lpVtbl->RegisterProfile(pMgr, &CLSID_RubraKeyIME, c_langIdKorean, &GUID_Profile_RubraKey,
-                                           c_szProfileDesc, (ULONG)wcslen(c_szProfileDesc),
-                                           (n > 0) ? szDll : NULL, (n > 0) ? n : 0,
-                                           (ULONG)(-PROFILE_ICON_RESID),   // 음수 = 리소스 ID
-                                           NULL, 0, TRUE, 0);
-        pMgr->lpVtbl->Release(pMgr);
-    } else {
-        // 폴백: 구형 API
-        WCHAR szDll[MAX_PATH] = {0};
-        DWORD n = GetModuleFileNameW(g_hInst, szDll, MAX_PATH);
-        if (SUCCEEDED(pProfiles->lpVtbl->Register(pProfiles, &CLSID_RubraKeyIME)))
-            hr = pProfiles->lpVtbl->AddLanguageProfile(pProfiles, &CLSID_RubraKeyIME, c_langIdKorean, &GUID_Profile_RubraKey,
-                                                       c_szProfileDesc, (ULONG)wcslen(c_szProfileDesc),
-                                                       (n > 0) ? szDll : NULL, (n > 0) ? n : 0, (ULONG)(-PROFILE_ICON_RESID));
+    HRESULT q = pProfiles->lpVtbl->QueryInterface(pProfiles, &IID_ITfInputProcessorProfileMgr, (void**)&pMgr);
+    if (FAILED(q) || !pMgr) {
+        pMgr = NULL;
+        hr = pProfiles->lpVtbl->Register(pProfiles, &CLSID_RubraKeyIME);   // 폴백: 구형 API
     }
-
+    for (int i = 0; i < PROFILE_LANG_COUNT && SUCCEEDED(hr); ++i) {
+        LANGID lang = (LANGID)g_profileLangs[i].langid;
+        const GUID *prof = ProfileGuid(i);
+        if (mask & (1u << i)) {
+            if (pMgr)
+                hr = pMgr->lpVtbl->RegisterProfile(pMgr, &CLSID_RubraKeyIME, lang, prof,
+                                                   c_szProfileDesc, (ULONG)wcslen(c_szProfileDesc),
+                                                   (n > 0) ? szDll : NULL, (n > 0) ? n : 0,
+                                                   (ULONG)(-PROFILE_ICON_RESID),   // 음수 = 리소스 ID
+                                                   NULL, 0, TRUE, 0);
+            else
+                hr = pProfiles->lpVtbl->AddLanguageProfile(pProfiles, &CLSID_RubraKeyIME, lang, prof,
+                                                           c_szProfileDesc, (ULONG)wcslen(c_szProfileDesc),
+                                                           (n > 0) ? szDll : NULL, (n > 0) ? n : 0, (ULONG)(-PROFILE_ICON_RESID));
+        } else {
+            // 없던 프로필을 지우는 실패는 무시한다 — 바라는 상태(없음)는 같다.
+            if (pMgr) pMgr->lpVtbl->UnregisterProfile(pMgr, &CLSID_RubraKeyIME, lang, prof, 0);
+            else pProfiles->lpVtbl->RemoveLanguageProfile(pProfiles, &CLSID_RubraKeyIME, lang, prof);
+        }
+    }
+    if (pMgr) pMgr->lpVtbl->Release(pMgr);
     pProfiles->lpVtbl->Release(pProfiles);
     return hr;
 }

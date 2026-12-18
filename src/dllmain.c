@@ -129,6 +129,13 @@ static void RegisterRollback(bool profiles, bool categories) {
     RegDeleteTreeW(HKEY_CLASSES_ROOT, c_szInfoKeyPrefix);
 }
 
+// `regsvr32 /n /i:profiles rubrakey32.dll` 과 `rubrakey.exe --profiles` 가 부른다 — 언어별 프로필만 다시 맞춘다
+//   (RFC-0027: 설치기가 언어를 적은 뒤, 수정에서도). 다른 명령은 없다.
+STDAPI DllInstall(BOOL bInstall, PCWSTR pszCmdLine) {
+    if (bInstall && pszCmdLine && _wcsicmp(pszCmdLine, L"profiles") == 0) return RegisterProfiles();
+    return E_NOTIMPL;
+}
+
 STDAPI DllRegisterServer(void) {
     HKEY hKey = NULL;
     HKEY hSubKey = NULL;

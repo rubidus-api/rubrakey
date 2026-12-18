@@ -239,6 +239,72 @@ static void BuildLayouts(const wchar_t *dir) {
     }
 }
 
+// --profiles: 64비트 DLL 의 DllInstall(TRUE, "profiles").
+static int Profiles64(const wchar_t *dir) {
+    HRESULT co = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    bool couninit = SUCCEEDED(co);
+    wchar_t dll[MAX_PATH];
+    swprintf(dll, MAX_PATH, L"%ls\\rubrakey.dll", dir);
+    HMODULE h = LoadLibraryExW(dll, NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);   // Register64 와 같은 까닭
+    if (!h) {
+        LogLine(L"setup: cannot load %ls (error %lu)", dll, GetLastError());
+        if (couninit) CoUninitialize();
+        return 2;
+    }
+    typedef HRESULT (STDAPICALLTYPE *InstallProc)(BOOL, PCWSTR);
+    InstallProc p = (InstallProc)(void*)GetProcAddress(h, "DllInstall");
+    HRESULT hr = p ? p(TRUE, L"profiles") : E_NOINTERFACE;
+    FreeLibrary(h);
+    if (couninit) CoUninitialize();
+    LogLine(L"setup: x64 profiles hr=0x%08lX", (unsigned long)hr);
+    return SUCCEEDED(hr) ? 0 : 3;
+}
+
+// --profiles: 32비트 DLL 은 SysWOW64 regsvr32 의 /n /i:profiles (DllRegisterServer 는 부르지 않는다).
+static int Profiles32(const wchar_t *dir) {
+    wchar_t sys[MAX_PATH];
+    if (!GetSystemWindowsDirectoryW(sys, MAX_PATH)) return 4;
+    wchar_t cmd[MAX_PATH * 2];
+    swprintf(cmd, MAX_PATH * 2, L"\"%ls\\SysWOW64\\regsvr32.exe\" /s /n /i:profiles \"%ls\\rubrakey32.dll\"", sys, dir);
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    memset(&si, 0, sizeof si);
+    si.cb = sizeof si;
+    memset(&pi, 0, sizeof pi);
+    if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
+        LogLine(L"setup: cannot start regsvr32 (error %lu)", GetLastError());
+        return 5;
+    }
+    WaitForSingleObject(pi.hProcess, 120000);
+    DWORD rc = 1;
+    GetExitCodeProcess(pi.hProcess, &rc);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    LogLine(L"setup: x86 profiles exit=%lu", rc);
+    return rc == 0 ? 0 : 6;
+}
+
+int Setup_Profiles(void) {
+    wchar_t dir[MAX_PATH];
+    if (!OwnDir(dir, MAX_PATH)) {
+        LogLine(L"setup: cannot find my own folder");
+        return 1;
+    }
+    if (!IsElevated()) {
+        LogLine(L"setup: not elevated - --profiles writes HKLM and would fail");
+        return 7;
+    }
+    // --register 와 같이: SYSTEM 으로 DLL 을 싣기 전에 폴더를 검사하고 잠근다(RFC-0019 §7).
+    if (!AncestorsAreSafe(dir) || !LockInstallDir(dir)) {
+        LogLine(L"setup: --profiles refused - choose a folder only administrators can change");
+        return 8;
+    }
+    int rc64 = Profiles64(dir);
+    int rc32 = Profiles32(dir);
+    LogLine(L"setup: --profiles done x64=%d x86=%d", rc64, rc32);
+    return rc64 ? rc64 : rc32;
+}
+
 int Setup_Register(bool unregister) {
     wchar_t dir[MAX_PATH];
     if (!OwnDir(dir, MAX_PATH)) {

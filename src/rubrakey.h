@@ -13,6 +13,8 @@
 #include "chord_layout.h"
 #include "seq_layout.h"
 #include "commit_txn.h"
+#include "lang_pick.h"
+#include "profile_langs.h"
 
 // RubraKey IME CLSID: {07D81FE7-7279-47F6-B788-FD056EDDF254}
 DEFINE_GUID(CLSID_RubraKeyIME, 
@@ -21,6 +23,11 @@ DEFINE_GUID(CLSID_RubraKeyIME,
 // RubraKey IME Profile GUID: {BF96316A-C8F2-44B8-8FC9-4241839358F6}
 DEFINE_GUID(GUID_Profile_RubraKey, 
 0xbf96316a, 0xc8f2, 0x44b8, 0x8f, 0xc9, 0x42, 0x41, 0x83, 0x93, 0x58, 0xf6);
+
+// English (0x0409) 프로필 GUID: {F31E526D-E7F2-47BB-B401-D9E60425C020} (RFC-0027, 2026-12-18 — 바꾸지 않는다:
+//   사용자의 언어 목록이 LANGID:{CLSID}{프로필} 로 기억한다)
+DEFINE_GUID(GUID_Profile_RubraKey_En,
+0xf31e526d, 0xe7f2, 0x47bb, 0xb4, 0x01, 0xd9, 0xe6, 0x04, 0x25, 0xc0, 0x20);
 
 // ── ITfFnConfigure / ITfFunction (이 MinGW의 msctf.h엔 없어 최소 vtbl 직접 선언) ──
 //   Windows 언어 설정의 IME "옵션" 버튼이 이 인터페이스의 Show()를 호출해 설정창을 연다.
@@ -78,6 +85,7 @@ typedef struct RubraKeyTextService {
     ITfThreadMgrEventSinkVtbl *lpVtblTMES;              // 문서 포커스 추적(문서 '관여')
     ITfTextEditSinkVtbl *lpVtblTES;                     // 포커스 문서 텍스트편집 싱크
     ITfTextLayoutSinkVtbl *lpVtblTLS;                   // 문서 배치(캐럿 자리) 싱크 — light dismiss (B10)
+    ITfInputProcessorProfileActivationSinkVtbl *lpVtblIPAS;   // 언어 프로필 전환 통지 (RFC-0027 P2)
     LONG refCount;
     ITfThreadMgr *threadMgr;
     TfClientId clientId;
@@ -87,6 +95,14 @@ typedef struct RubraKeyTextService {
     DWORD tmesCookie;    // ThreadMgrEventSink advise 쿠키
     DWORD tesCookie;     // TextEditSink advise 쿠키
     DWORD tlsCookie;     // TextLayoutSink advise 쿠키 (같은 컨텍스트에 함께 붙인다)
+    DWORD ipasCookie;    // 프로필 전환 싱크 advise 쿠키 (RFC-0027 P2)
+    // RFC-0027 P2: 지금 켜진 우리 언어 프로필(profile_langs.h 번호, 모르면 -1)과 언어마다 마지막 자판 이름.
+    //   이 입력기 인스턴스(앱 하나) 안에서만 기억한다 — 자판 번호처럼 파일에 남기지 않는다.
+    int langIdx;
+    wchar_t langLast[PROFILE_LANG_COUNT][64];
+    ModTap rctrlTap;     // 다른 언어 프로필에서 오른쪽 Ctrl 혼자 누르기 = 한자 키 자리
+    ModTap rotTap;       // 수식키 하나로 된 자판 전환 단축키(기본 오른쪽 Alt) — 혼자 눌렀다 뗄 때 전환
+    unsigned rotTapVk;   // 그 키 (0 = 지켜보는 키 없음)
     ITfContext *pTESContext;   // TextEditSink이 붙은 현재 컨텍스트
 
     // 조합 미리보기 오버레이(RFC-0002)용: 마지막 편집 세션에서 얻은 캐럿 화면 rect.

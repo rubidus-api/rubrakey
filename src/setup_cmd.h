@@ -12,3 +12,7 @@
 // 승격되지 않았으면 HKLM 에 쓸 수 없으므로 **하기 전에** 그 사실을 적고 실패로 끝낸다.
 // 돌려주는 값: 0 성공, 8 폴더 거절, 그 밖은 실패(MSI 는 0 아닌 값을 받으면 설치를 되돌린다).
 int Setup_Register(bool unregister);
+
+// `rubrakey.exe --profiles` (RFC-0027): 설치기가 고른 언어(HKLM\SOFTWARE\RubraKey\Languages)대로
+//   언어별 TSF 프로필을 등록·해제한다. 64비트와 32비트 DLL 모두. 몇 번 불러도 같다. 0 = 성공.
+int Setup_Profiles(void);

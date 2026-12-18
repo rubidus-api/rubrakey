@@ -743,6 +743,7 @@ int WINAPI wWinMain(HINSTANCE hI, HINSTANCE hP, PWSTR cmd, int show) {
     // RFC-0019: MSI 가 부르는(설치기 없는 zip 에서는 관리자가 직접 부르는) 등록 동사. 창도 트레이도 없이 하고 끝난다.
     if (cmd && wcsstr(cmd, L"--unregister")) return Setup_Register(true);
     if (cmd && wcsstr(cmd, L"--register")) return Setup_Register(false);
+    if (cmd && wcsstr(cmd, L"--profiles")) return Setup_Profiles();   // RFC-0027: 고른 언어대로 프로필 맞추기
     if (cmd && wcsstr(cmd, L"--ui-server")) return UiServer_Run(hI);
     if (cmd && (wcsstr(cmd, L"--check") || wcsstr(cmd, L"--export") || wcsstr(cmd, L"--expand")
                 || wcsstr(cmd, L"--build") || wcsstr(cmd, L"--import-dict") || wcsstr(cmd, L"--import-klc")

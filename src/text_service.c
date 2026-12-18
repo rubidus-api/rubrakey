@@ -381,6 +381,38 @@ static void ClickHook_Sync(RubraKeyTextService *obj) {
     }
 }
 
+// ── 자판 전환 수식키 혼자 누르기 (기본 오른쪽 Alt, 오너 2026-12-18) ─────────────────────────────
+// Alt 를 누른 채 친 키(WM_SYSKEYDOWN)는 TSF 가 키 싱크에 주지 않는다 — 키 싱크만 보면 오른쪽 Alt+Q 도
+// '혼자 눌렀다 뗐다'로 보여 자판이 바뀌었다(VM 2026-12-18). 그래서 그 키를 누르고 있는 동안만 이 스레드에
+// WH_KEYBOARD 훅을 걸어 다른 키 누름을 본다. 전역 훅이 아니다. 떼면(OnTestKeyUp)·Deactivate 에서 뗀다.
+static _Thread_local HHOOK t_tapHook = NULL;
+static _Thread_local ModTap *t_tapState = NULL;
+static _Thread_local unsigned t_tapVk = 0;
+
+static LRESULT CALLBACK TapHookProc(int code, WPARAM wp, LPARAM lp) {
+    if (code >= 0 && t_tapState && !(lp & 0x80000000L)) {   // 누름(자동 반복 포함)만
+        unsigned vk = Config_ResolveVK(wp, lp);
+        if (vk != t_tapVk) ModTap_Down(t_tapState, vk, t_tapVk);   // 다른 키 — 조합이다
+    }
+    return CallNextHookEx(t_tapHook, code, wp, lp);
+}
+
+static void TapHook_Remove(void) {
+    if (!t_tapHook) return;
+    UnhookWindowsHookEx(t_tapHook);
+    t_tapHook = NULL; t_tapState = NULL; t_tapVk = 0;
+    InterlockedDecrement(&g_clickHooks);
+}
+
+static void TapHook_Arm(RubraKeyTextService *obj) {
+    t_tapState = &obj->rotTap; t_tapVk = obj->rotTapVk;
+    if (t_tapHook) return;
+    HHOOK h = SetWindowsHookExW(WH_KEYBOARD, TapHookProc, NULL, GetCurrentThreadId());
+    if (!h) { RbkDiag("TAP hook failed err=%lu", (unsigned long)GetLastError()); t_tapState = NULL; t_tapVk = 0; return; }
+    t_tapHook = h;
+    InterlockedIncrement(&g_clickHooks);   // DllCanUnloadNow: 훅 콜백은 이 DLL 안에 있다
+}
+
 // 키(단축키·preserved key)로 자판을 돌릴 때 — 두 진입점이 같은 순서를 쓴다.
 static void RotateLayoutFromKey(RubraKeyTextService *obj, ITfContext *pic) {
     RubraKey_Transition(obj, TRANS_WHY_KEY, pic);
@@ -1355,6 +1387,13 @@ static HRESULT STDMETHODCALLTYPE KES_OnTestKeyDown(ITfKeyEventSink *pThis, ITfCo
     const UINT skVk = Config_ResolveVK(wParam, lParam);
     const UINT skMods = Config_CurrentMods();
 
+    // RFC-0027 P2: 한국어가 아닌 프로필에서는 한자 키가 오른쪽 Ctrl 로 온다 — 혼자 눌렀다 떼는지 지켜본다(떼는 곳은 OnTestKeyUp).
+    //   한국어 프로필에서는 보지 않는다 — 오른쪽 Ctrl+C 같은 지금의 단축키를 바꾸지 않는다. 키는 먹지 않는다.
+    if (obj->langIdx > PROFILE_LANG_KO) ModTap_Down(&obj->rctrlTap, skVk, VK_RCONTROL);
+    // 수식키 하나로 된 자판 전환 단축키(기본 오른쪽 Alt)는 혼자 눌렀다 뗄 때 전환한다 — 다른 키가 오면
+    //   조합(오른쪽 Alt+Tab 등)이니 지켜보던 것을 놓는다. 그 키를 누르는 것은 아래 전환 분기가 본다.
+    if (skVk != obj->rotTapVk) ModTap_Down(&obj->rotTap, skVk, obj->rotTapVk);
+
     // 앱이 이 문맥의 입력기를 껐다(KEYBOARD_DISABLED) → 아무 키도 건드리지 않는다 (RFC-0012 Phase 1).
     if (obj->ctxKeyboardDisabled) return S_OK;
 
@@ -1426,6 +1465,12 @@ static HRESULT STDMETHODCALLTYPE KES_OnTestKeyDown(ITfKeyEventSink *pThis, ITfCo
 
     // Check if it's a layout rotate shortcut
     if (Config_IsShortcut(&obj->config, SC_FN_ROTATE, skVk, skMods)) {
+        if (ModTap_IsLoneModifier(skVk)) {   // 오른쪽 Alt 등: 누를 때는 먹지 않고 지켜본다(전환은 떼는 곳)
+            obj->rotTapVk = skVk;
+            ModTap_Down(&obj->rotTap, skVk, skVk);
+            TapHook_Arm(obj);
+            goto tk_done;
+        }
         if (pfEaten) *pfEaten = TRUE;
         goto tk_done;
     }
@@ -1859,6 +1904,12 @@ static HRESULT STDMETHODCALLTYPE KES_OnKeyDown(ITfKeyEventSink *pThis, ITfContex
 
     // Handle layout rotation
     if (Config_IsShortcut(&obj->config, SC_FN_ROTATE, skVk, skMods)) {
+        if (ModTap_IsLoneModifier(skVk)) {   // Test 없이 KeyDown 만 주는 호스트 — OnTestKeyDown 과 같은 판단
+            obj->rotTapVk = skVk;
+            ModTap_Down(&obj->rotTap, skVk, skVk);
+            TapHook_Arm(obj);
+            goto kd_done;
+        }
         RotateLayoutFromKey(obj, pic);   // 조합 경계 전환 한 경로 (W1-03)
         if (pfEaten) *pfEaten = TRUE;
         goto kd_done;
@@ -2216,9 +2267,27 @@ kd_done:
 }
 
 static HRESULT STDMETHODCALLTYPE KES_OnTestKeyUp(ITfKeyEventSink *pThis, ITfContext *pic, WPARAM wParam, LPARAM lParam, BOOL *pfEaten) {
-    (void)pic; (void)lParam;
+    (void)pic;
     RubraKeyTextService *obj = IMPL_TO_OBJ(KES, pThis);
     if (pfEaten) *pfEaten = FALSE;
+    // 자판 전환 수식키(기본 오른쪽 Alt)를 혼자 눌렀다 뗐다 → 뗀 것을 먹는다(전환은 OnKeyUp).
+    //   먹지 않으면 Alt 혼자 떼기가 앱의 메뉴 막대를 연다. 여기서는 엿보기만 — Test 는 두 번 올 수 있다.
+    const unsigned upVk = Config_ResolveVK(wParam, lParam);
+    if (upVk == obj->rotTapVk) TapHook_Remove();   // 뗐다 — 더 지켜볼 것이 없다 (답은 이미 rotTap 에 있다)
+    if (ModTap_Peek(&obj->rotTap, upVk, obj->rotTapVk)
+        && !obj->ctxKeyboardDisabled && !obj->passthrough && (ULONG_PTR)GetMessageExtraInfo() != RBK_SYNTH_MARK) {
+        if (pfEaten) *pfEaten = TRUE;
+        return S_OK;
+    }
+    // RFC-0027 P2: 오른쪽 Ctrl 을 혼자 눌렀다 뗐다 → 한자 키를 누른 것처럼(VK_KANJI 는 늘 한자 변환이다).
+    //   Ctrl 을 뗀 것은 먹지 않는다 — 앱이 Ctrl 이 눌린 채라고 여기지 않게.
+    if (obj->langIdx > PROFILE_LANG_KO && ModTap_Up(&obj->rctrlTap, Config_ResolveVK(wParam, lParam), VK_RCONTROL)
+        && !obj->ctxKeyboardDisabled && !obj->passthrough && (ULONG_PTR)GetMessageExtraInfo() != RBK_SYNTH_MARK) {
+        BOOL hanjaEaten = FALSE;
+        RbkDiag("RCTRL tap -> hanja");
+        KES_OnKeyDown((ITfKeyEventSink*)&obj->lpVtblKES, pic, VK_KANJI, 0, &hanjaEaten);
+        return S_OK;
+    }
     // 모아치기/코드 자판으로 먹은 글쇠의 해제는 소비해야 OnKeyUp에서 확정 처리를 할 수 있다.
     if (wParam < 256 && (obj->chord.keyDown[wParam] || obj->chordKb.keyDown[wParam])) {
         if (pfEaten) *pfEaten = TRUE;
@@ -2227,10 +2296,20 @@ static HRESULT STDMETHODCALLTYPE KES_OnTestKeyUp(ITfKeyEventSink *pThis, ITfCont
 }
 
 static HRESULT STDMETHODCALLTYPE KES_OnKeyUp(ITfKeyEventSink *pThis, ITfContext *pic, WPARAM wParam, LPARAM lParam, BOOL *pfEaten) {
-    (void)lParam;
     RubraKeyTextService *obj = IMPL_TO_OBJ(KES, pThis);
     if (pfEaten) *pfEaten = FALSE;
     if (wParam >= 256) return S_OK;
+
+    // 자판 전환 수식키를 혼자 눌렀다 뗐다 (OnTestKeyUp 이 먹은 것) → 전환.
+    if (ModTap_Up(&obj->rotTap, Config_ResolveVK(wParam, lParam), obj->rotTapVk)) {
+        if (!obj->ctxKeyboardDisabled && !obj->passthrough && (ULONG_PTR)GetMessageExtraInfo() != RBK_SYNTH_MARK) {
+            EnterCriticalSection(&g_configLock);
+            RotateLayoutFromKey(obj, pic);   // 키 싱크 경로와 같은 전환 (W1-03)
+            LeaveCriticalSection(&g_configLock);
+            if (pfEaten) *pfEaten = TRUE;
+        }
+        return S_OK;
+    }
 
     // 한글 모아치기: 눌린 글쇠가 모두 떨어지면 음절 확정 (키 이벤트는 입력 스레드에서 직렬 처리됨)
     if (obj->chord.keyDown[wParam]) {
@@ -2334,6 +2413,8 @@ static ITfKeyEventSinkVtbl KeyEventSinkVtbl = {
 // ITfTextInputProcessor Implementation
 // ------------------------------------------------------------------
 
+static const GUID kIID_ITfInputProcessorProfileActivationSink = { 0x71c6e74e, 0x0f28, 0x11d8, { 0xa8, 0x2a, 0x00, 0x06, 0x5b, 0x84, 0x43, 0x5c } };
+static const GUID kGUID_TFCAT_TIP_KEYBOARD = { 0x34745c63, 0xb2f0, 0x4784, { 0x8b, 0x67, 0x5e, 0x12, 0xc8, 0x70, 0x1a, 0x31 } };
 static const GUID kIID_ITfThreadMgrEventSink   = { 0xaa80e80e, 0x2021, 0x11d2, { 0x93, 0xe0, 0x00, 0x60, 0xb0, 0x67, 0xb8, 0x6e } };
 static const GUID kIID_ITfTextEditSink         = { 0x8127d409, 0xccd3, 0x4683, { 0x96, 0x7a, 0xb4, 0x3d, 0x5b, 0x48, 0x2b, 0xf7 } };
 static const GUID kIID_ITfTextLayoutSink       = { 0x2af2d06a, 0xdd5b, 0x4927, { 0xa0, 0xb4, 0x54, 0xf1, 0x9c, 0x91, 0xfa, 0xde } };
@@ -2359,6 +2440,8 @@ static HRESULT STDMETHODCALLTYPE TIP_QueryInterface(ITfTextInputProcessor *pThis
         *ppvObject = &obj->lpVtblTES;        // RFC-0008 W2-04: 한 객체의 모든 인터페이스가 서로 QI 된다
     } else if (IsEqualIID(riid, &kIID_ITfTextLayoutSink)) {
         *ppvObject = &obj->lpVtblTLS;        // 문서 배치 싱크 (light dismiss)
+    } else if (IsEqualIID(riid, &kIID_ITfInputProcessorProfileActivationSink)) {
+        *ppvObject = &obj->lpVtblIPAS;
     } else if (IsEqualIID(riid, &kIID_ITfThreadMgrEventSink)) {
         *ppvObject = &obj->lpVtblTMES;
     } else if (Compart_QueryInterface(obj, riid, ppvObject)) {
@@ -2525,10 +2608,78 @@ static void AdviseTextEditSink(RubraKeyTextService *obj, ITfContext *pContext) {
     }
 }
 
+// ── RFC-0027 P2: 언어 프로필 (한국어 ↔ English) ─────────────────────────────────────────────
+// 우리 언어 프로필로 바뀌면 그 언어에서 마지막에 쓴 자판으로 간다(처음이면 English = 쿼티). 같은 입력기 안의 언어 전환이
+//   TSF 에서 OnActivated 만 오는지, Deactivate/Activate 가 오는지는 실기 전에는 모른다 — 두 길 모두 여기로 온다.
+static void LangApply(RubraKeyTextService *obj, ITfContext *pic, LANGID langid) {
+    int lang = ProfileLangs_IndexOfLangId((unsigned short)langid);
+    if (lang < 0 || lang == obj->langIdx) return;
+    int target = -1;
+    EnterCriticalSection(&g_configLock);
+    {
+        int n = obj->config.layoutCount, cur = obj->config.currentLayoutIndex;
+        if (obj->langIdx >= 0 && cur >= 0 && cur < n && obj->config.layouts[cur].name)
+            wcsncpy(obj->langLast[obj->langIdx], obj->config.layouts[cur].name, 63);
+        LangPickItem *items = n > 0 ? (LangPickItem *)malloc((size_t)n * sizeof *items) : NULL;
+        for (int i = 0; items && i < n; i++) {
+            items[i].type = (int)obj->config.layouts[i].type;
+            items[i].enabled = obj->config.layouts[i].enabled;
+            items[i].name = obj->config.layouts[i].name;
+        }
+        target = items ? LangPick_Layout(items, n, lang, obj->langLast[lang]) : -1;
+        free(items);
+        if (target == cur) target = -1;
+        if (target >= 0) obj->config.currentLayoutIndex = target;
+    }
+    LeaveCriticalSection(&g_configLock);
+    RbkDiag("LANG langid=%04X lang=%d->%d layout=%d", (unsigned)langid, obj->langIdx, lang, target);
+    obj->langIdx = lang;
+    obj->rctrlTap.armed = false;
+    if (target >= 0) {
+        if (pic) RubraKey_Transition(obj, TRANS_WHY_KEY, pic);
+        RubraKey_OnLayoutSwitched(obj);
+        Compart_Publish(obj);
+    }
+}
+
+// 활성화 때: 지금 켜진 키보드 프로필의 언어를 읽는다(새 스레드는 OnActivated 를 받지 못할 수 있다).
+static void LangApplyActive(RubraKeyTextService *obj) {
+    ITfInputProcessorProfileMgr *pMgr = NULL;
+    if (FAILED(CoCreateInstance(&CLSID_TF_InputProcessorProfiles, NULL, CLSCTX_INPROC_SERVER,
+                                &IID_ITfInputProcessorProfileMgr, (void**)&pMgr)) || !pMgr) return;
+    TF_INPUTPROCESSORPROFILE prof;
+    memset(&prof, 0, sizeof prof);
+    if (SUCCEEDED(pMgr->lpVtbl->GetActiveProfile(pMgr, &kGUID_TFCAT_TIP_KEYBOARD, &prof))
+        && prof.dwProfileType == TF_PROFILETYPE_INPUTPROCESSOR && IsEqualCLSID(&prof.clsid, &CLSID_RubraKeyIME))
+        LangApply(obj, NULL, prof.langid);
+    pMgr->lpVtbl->Release(pMgr);
+}
+
+static HRESULT STDMETHODCALLTYPE IPAS_QueryInterface(ITfInputProcessorProfileActivationSink *pThis, REFIID riid, void **ppv) {
+    RubraKeyTextService *obj = IMPL_TO_OBJ(IPAS, pThis);
+    return obj->lpVtblTIP->QueryInterface((ITfTextInputProcessor*)obj, riid, ppv);
+}
+static ULONG STDMETHODCALLTYPE IPAS_AddRef(ITfInputProcessorProfileActivationSink *pThis)  { RubraKeyTextService *obj = IMPL_TO_OBJ(IPAS, pThis); return obj->lpVtblTIP->AddRef((ITfTextInputProcessor*)obj); }
+static ULONG STDMETHODCALLTYPE IPAS_Release(ITfInputProcessorProfileActivationSink *pThis) { RubraKeyTextService *obj = IMPL_TO_OBJ(IPAS, pThis); return obj->lpVtblTIP->Release((ITfTextInputProcessor*)obj); }
+static HRESULT STDMETHODCALLTYPE IPAS_OnActivated(ITfInputProcessorProfileActivationSink *pThis, DWORD dwProfileType, LANGID langid,
+                                                  REFCLSID clsid, REFGUID catid, REFGUID guidProfile, HKL hkl, DWORD dwFlags) {
+    (void)guidProfile; (void)hkl;
+    RubraKeyTextService *obj = IMPL_TO_OBJ(IPAS, pThis);
+    if (obj->deactivated || dwProfileType != TF_PROFILETYPE_INPUTPROCESSOR || !(dwFlags & TF_IPSINK_FLAG_ACTIVE)) return S_OK;
+    if (!IsEqualCLSID(clsid, &CLSID_RubraKeyIME) || !IsEqualGUID(catid, &kGUID_TFCAT_TIP_KEYBOARD)) return S_OK;
+    LangApply(obj, NULL, langid);
+    return S_OK;
+}
+static ITfInputProcessorProfileActivationSinkVtbl g_IPASVtbl = {
+    IPAS_QueryInterface, IPAS_AddRef, IPAS_Release, IPAS_OnActivated
+};
+
 static void AdviseThreadMgrEventSink(RubraKeyTextService *obj) {
     ITfSource *pSrc = NULL;
     if (obj->threadMgr && SUCCEEDED(obj->threadMgr->lpVtbl->QueryInterface(obj->threadMgr, &kIID_ITfSource, (void**)&pSrc))) {
         pSrc->lpVtbl->AdviseSink(pSrc, &kIID_ITfThreadMgrEventSink, (IUnknown*)&obj->lpVtblTMES, &obj->tmesCookie);
+        if (FAILED(pSrc->lpVtbl->AdviseSink(pSrc, &kIID_ITfInputProcessorProfileActivationSink, (IUnknown*)&obj->lpVtblIPAS, &obj->ipasCookie)))
+            obj->ipasCookie = TF_INVALID_COOKIE;   // 없어도 활성화 때 읽은 언어로 돈다
         pSrc->lpVtbl->Release(pSrc);
     }
     // 이미 포커스 문서가 있으면 지금 텍스트편집 싱크 부착 (OnSetFocus가 이후 갱신)
@@ -2549,6 +2700,13 @@ static void UnadviseThreadMgrEventSink(RubraKeyTextService *obj) {
         pSrc->lpVtbl->UnadviseSink(pSrc, obj->tmesCookie);
         pSrc->lpVtbl->Release(pSrc);
         obj->tmesCookie = TF_INVALID_COOKIE;
+    }
+    pSrc = NULL;
+    if (obj->threadMgr && obj->ipasCookie != TF_INVALID_COOKIE
+        && SUCCEEDED(obj->threadMgr->lpVtbl->QueryInterface(obj->threadMgr, &kIID_ITfSource, (void**)&pSrc))) {
+        pSrc->lpVtbl->UnadviseSink(pSrc, obj->ipasCookie);
+        pSrc->lpVtbl->Release(pSrc);
+        obj->ipasCookie = TF_INVALID_COOKIE;
     }
 }
 
@@ -2622,6 +2780,10 @@ static HRESULT TIP_ActivateCommon(ITfTextInputProcessor *pThis, ITfThreadMgr *pt
         pLangBarMgr->lpVtbl->Release(pLangBarMgr);
     }
 
+    // RFC-0027 P2: 켜진 언어 프로필에 맞는 자판으로 (English 는 처음에 쿼티). 한국어 처음은 지금까지와 같다.
+    obj->langIdx = -1;
+    obj->rotTap.armed = false;   // 다른 곳에서 누른 오른쪽 Alt 를 여기서 뗀 것으로 치지 않는다
+    LangApplyActive(obj);
     return S_OK;
 }
 
@@ -2652,6 +2814,7 @@ static HRESULT STDMETHODCALLTYPE TIP_Deactivate(ITfTextInputProcessor *pThis) {
     Transition_FlushComposition(obj, "deactivate");
     RubraKey_FoldInput(obj);
     t_inClickHook = 0; ClickHook_Remove();   // 훅 콜백이 이 서비스를 가리킨 채 남지 않게
+    TapHook_Remove(); obj->rotTap.armed = false;
     RbkComp_Release(obj);   // RFC-0010: 남은 인라인 조합 확정(텍스트 보존) + 참조/캐시 정리
     CompTarget_Clear(obj);        // W1-09 대상·보류가 쥔 문맥 참조를 놓는다
     RubraKey_PendingClear(obj);
@@ -2719,6 +2882,9 @@ HRESULT RubraKeyTextService_Create(IUnknown *pUnkOuter, REFIID riid, void **ppvO
     obj->tlsCookie = TF_INVALID_COOKIE;
     obj->tmesCookie = TF_INVALID_COOKIE;
     obj->tesCookie = TF_INVALID_COOKIE;
+    obj->lpVtblIPAS = &g_IPASVtbl;
+    obj->ipasCookie = TF_INVALID_COOKIE;
+    obj->langIdx = -1;
     obj->pTESContext = NULL;
     RbkComp_Init(obj);     // RFC-0010 인라인 조합 sink/상태 초기화
     FuncConfig_Init(obj);   // ITfFunctionProvider/ITfFnConfigure vtbl (설정 "옵션")

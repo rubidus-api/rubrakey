@@ -68,7 +68,7 @@ Without the installer (the zip): copy the files to an admin-only folder such as 
 
 | Function | Default binding(s) |
 |---|---|
-| Switch layout (Korean/English) | Hangul key, Right Alt, Shift+Space |
+| Switch layout (Korean/English) | Hangul key, Right Alt (tapped alone), Shift+Space |
 | Hanja / special characters | Hanja key |
 | Unicode codepoint input | Ctrl+Alt+U |
 | Open settings window | Ctrl+Alt+K |

@@ -8,6 +8,19 @@ Releases before 1.0.0 carried the name **Jamotong** (자모통, `jamotong.dll` /
 
 ## [Unreleased]
 
+### Added
+- **Choose the languages RubraKey is listed under** (RFC-0027, in progress). Setup has two new choices,
+  **Korean** (ticked) and **English**; RubraKey is registered under each language ticked, and under Korean
+  when neither is. Upgrades keep Korean only. `rubrakey --profiles` (run by setup) registers and removes the
+  language profiles to match.
+- Switching to RubraKey's English profile starts in QWERTY, and each language returns to the layout last
+  used in it (per app). Under English, tapping right Ctrl alone works as the Hanja key.
+
+### Changed
+- **Right Alt switches the layout when it is tapped alone, on release**, as right Ctrl does for Hanja. It used
+  to switch on press and swallow the key, so right Alt combinations (right Alt+Tab and so on) never reached
+  the app; now they do and do not switch. The same holds for any switch shortcut that is a single modifier key.
+
 ## [2.1.0] - 2026-12-16
 
 ### Added
